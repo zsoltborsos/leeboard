@@ -284,10 +284,16 @@ describe('lb bosun --full', () => {
       const args = ['bosun', '--full', '--if-changed', '--runner', 'pi', '--model', 'm', '--memory-root', w.memory];
       expect((await lb(args, env)).code).toBe(0);
       expect(w.calls()).toHaveLength(1);
+      // Seed a lapsed hold without logging a change that would wake the agent.
+      writeEntry(w.home, sampleEntry({
+        id: 'hold-idle-0004', kind: 'hold', title: 'Idle hold', release: 'r', until: '2000-01-01',
+      }));
       const second = await lb(args, env);
       expect(second.code).toBe(0);
       expect(second.stdout).toMatch(/^Bosun full pass skipped: nothing new since bosun-\d{8}T\d{6}Z\n/);
       expect(w.calls()).toHaveLength(1);
+      expect(findEntry(w.home, 'hold-idle-0004').status, 'idle text quick pass must persist expiry').toBe('expired');
+      expect(second.stdout).toContain('## Expired\n- [hold-idle-0004] Idle hold\n');
     });
 
     it('prints JSON with --json, and exits 1 when the agent fails', async () => {
