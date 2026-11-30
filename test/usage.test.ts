@@ -456,14 +456,28 @@ describe('usage report', () => {
   });
 
   it('renders null groups as (none), every sample size, and the low-sample flag', () => {
-    const report = summarizeUsage(
-      [briefRecord({ session: null, harness: null, project: null }), checkRecord({ session: null, harness: null, project: null, tag: 'deploy', blocked: true })],
-      null,
-    );
+    const records = [
+      ...Array.from({ length: 8 }, () => briefRecord({ project: null })),
+      briefRecord({ harness: null, session: 'B', project: null }),
+      briefRecord({ harness: null, session: null, project: null }),
+      ...Array.from({ length: 9 }, (_, index) => checkRecord({ tag: 'deploy', blocked: index === 0 })),
+    ];
+    const report = summarizeUsage(records, null);
     const text = renderUsage(report);
-    expect(text).toContain('(none)');
-    expect(text).toContain('n=1');
-    expect(text).toContain('(n<10)');
+    const rows = text.trimEnd().split('\n').slice(1).map((line) => line.trim().split(/\s{2,}/));
+    expect(rows).toEqual([
+      ['brief', 'calls', '10', 'n=10'],
+      ['brief', 'sessions', '2', 'n=9 (n<10)'],
+      ['brief', 'anonymous', '1', 'n=10'],
+      ['brief', 'sessions by harness (none)', '1', 'n=1 (n<10)'],
+      ['brief', 'sessions by harness pi', '1', 'n=8 (n<10)'],
+      ['brief', 'calls by project (none)', '10', 'n=10'],
+      ['check', 'calls', '9', 'n=9 (n<10)'],
+      ['check', 'blocked', '1', 'n=9 (n<10)'],
+      ['check', 'sessions', '1', 'n=9 (n<10)'],
+      ['check', 'anonymous', '0', 'n=9 (n<10)'],
+      ['check', 'calls by tag deploy', '9', 'n=9 (n<10)'],
+    ]);
   });
 
   it('sets and clears lowSample at the 9/10 boundary', () => {
