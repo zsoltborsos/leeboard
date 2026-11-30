@@ -316,6 +316,23 @@ describe('commands', () => {
   ])('rejects --status outside list: %j', async (args) => {
     const home = tempDir('lb-home-');
     expect(await lb(home, args)).toEqual({ code: 1, out: '', err: "lb: --status applies only to 'lb list'\n" });
+
+    if (args[0] === 'purge') {
+      initStore(home);
+      const date = '2000-01-01T00:00:00Z';
+      const entry = sampleEntry({ status: 'revoked', created: date, updated: date });
+      writeEntry(home, entry);
+      const entryPath = join(scopeDir(home, entry.scope), `${entry.id}.md`);
+      const logPath = join(home, 'log.jsonl');
+      const entryBytes = readFileSync(entryPath);
+      const logBytes = readFileSync(logPath);
+
+      const result = await lb(home, ['purge', '--closed', '--status', ''], { env: sessionA });
+      expect(result.code, 'empty --status must block purge').toBe(EXIT.USAGE);
+      expect(result).toEqual({ code: 1, out: '', err: "lb: --status applies only to 'lb list'\n" });
+      expect(readFileSync(entryPath)).toEqual(entryBytes);
+      expect(readFileSync(logPath)).toEqual(logBytes);
+    }
   });
 
   it('rejects --alias as an unknown option without registering a project', async () => {
