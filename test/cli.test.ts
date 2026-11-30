@@ -307,6 +307,17 @@ describe('commands', () => {
     expect(await lb(home, ['project', 'list', '--harness', 'invalid'])).toEqual({ code: 0, out: '- demo — paths: /work/demo\n', err: '' });
   });
 
+  it.each([
+    [['search', 'sample', '--status', 'lapsed']],
+    [['search', 'sample', '--status', 'bogus']],
+    [['purge', '--closed', '--status', 'lapsed']],
+    [['brief', '--status', 'active']],
+    [['show', 'x', '--status', 'active']],
+  ])('rejects --status outside list: %j', async (args) => {
+    const home = tempDir('lb-home-');
+    expect(await lb(home, args)).toEqual({ code: 1, out: '', err: "lb: --status applies only to 'lb list'\n" });
+  });
+
   it('rejects --alias as an unknown option without registering a project', async () => {
     const home = tempDir('lb-home-');
     const result = await lb(home, ['project', 'add', 'demo', '--path', '/work/demo', '--alias', 'd']);

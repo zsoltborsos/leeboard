@@ -125,6 +125,8 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
   }
   const [command, ...args] = positionals;
   if (!command) throw usageError('no command given (try --help)');
+  // revise refuses --status itself, with its own message.
+  if (values.status !== undefined && command !== 'list' && command !== 'revise') throw usageError("--status applies only to 'lb list'");
 
   const home = resolveHome(env);
   const readCtx: ReadCtx = { home, now: new Date() };
