@@ -119,7 +119,7 @@ remotes: []
     await lb(home, ['project', 'rename', 'old', 'new', '--path', '/work/new'], { env: me });
     const delta = await lb(home, ['delta', '--cwd', '/work/new'], { env: other });
     expect(delta.out).toBe(`- [${rule}] rule updated: Keep it small\n`);
-    expect((await lb(home, ['review', '--peek'])).code).toBe(0);
+    expect((await lb(home, ['review'])).code).toBe(0);
   });
 
   it('reverses cleanly', async () => {
