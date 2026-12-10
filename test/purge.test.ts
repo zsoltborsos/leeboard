@@ -203,7 +203,7 @@ describe('lb purge <id>', () => {
     const home = tempDir();
     const id = await added(home, ['rule', '--title', 'Gone soon', '--scope', 'global']);
     expect((await lb(home, ['purge', id], { env: ME })).code).toBe(0);
-    expect((await lb(home, ['review', '--peek'])).out).not.toContain(id);
+    expect((await lb(home, ['review'])).out).not.toContain(id);
     const delta = await lb(home, ['delta'], { env: { ...ME, LEEBOARD_SESSION: 'S2' } });
     expect(delta.code).toBe(0);
     expect(delta.out).not.toContain(id);
