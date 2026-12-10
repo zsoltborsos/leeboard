@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ackHandoff,
@@ -12,8 +14,8 @@ import {
 } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
 import { type Harness, KINDS, type Kind, kindOfId, makeId, type Origin } from '../src/entry.js';
-import { LeeboardError } from '../src/errors.js';
-import { findEntry } from '../src/store.js';
+import { EXIT, LeeboardError } from '../src/errors.js';
+import { findEntry, scopeDir } from '../src/store.js';
 import { tempDir } from './helpers.js';
 
 const NOW = new Date('2026-10-18T09:00:00Z');
@@ -135,6 +137,50 @@ describe('permission matrix', () => {
     [null, 'revoke', 'hold', 'other', 'user-stated', ALLOWED],
   ] as const)('%s %s on a %s (%s, %s) exits %i', (actor, action, kind, owner, origin, expected) => {
     expect(attempt(actor, action, kind, owner, origin)).toBe(expected);
+  });
+});
+
+describe('ack and close outcome notes', () => {
+  describe.each([
+    ['handoff', ackHandoff, 'Acknowledged'],
+    ['request', closeRequest, 'Closed'],
+  ] as const)('%s', (kind, finish, heading) => {
+    function setup() {
+      const home = tempDir();
+      const ctx: Ctx = { home, cwd: tempDir('lb-cwd-'), now: NOW, identity: { harness: 'pi', session: 'B', origin: 'agent-inferred' } };
+      const entry = createEntry(ctx, { kind, title: 'An outcome', scope: 'global', to: 'any', body: 'Start here.' });
+      return { home, ctx, entry };
+    }
+
+    it('appends the trimmed note in a dated, attributed section', () => {
+      const { home, ctx, entry } = setup();
+      finish(ctx, entry.id, '  Done in #929.\n');
+      const done = findEntry(home, entry.id);
+      expect(done.status).toBe('done');
+      expect(done.body).toBe(`Start here.\n\n## ${heading} (2026-10-18T09:00:00Z, pi/B)\nDone in #929.\n`);
+    });
+
+    it.each([undefined, ' \t\n'])('leaves the body unchanged with note %j', (note) => {
+      const { home, ctx, entry } = setup();
+      if (note === undefined) finish(ctx, entry.id);
+      else finish(ctx, entry.id, note);
+      const done = findEntry(home, entry.id);
+      expect(done.status).toBe('done');
+      expect(done.body).toBe(entry.body);
+    });
+
+    it('refuses a credential-like note without changing the entry or log', () => {
+      const { home, ctx, entry } = setup();
+      const entryPath = join(scopeDir(home, entry.scope), `${entry.id}.md`);
+      const logPath = join(home, 'log.jsonl');
+      const beforeEntry = readFileSync(entryPath);
+      const beforeLog = readFileSync(logPath);
+      expect(() => finish(ctx, entry.id, 'token ghp_' + 'a1b2c3d4e5'.repeat(3))).toThrow(
+        expect.objectContaining({ exitCode: EXIT.CREDENTIAL, message: 'credential-like text in note; nothing was written' }),
+      );
+      expect(readFileSync(entryPath)).toEqual(beforeEntry);
+      expect(readFileSync(logPath)).toEqual(beforeLog);
+    });
   });
 });
 

@@ -13,7 +13,7 @@ import { appendRevision, createEntryFile, findEntry, scopeDir, withRevisionLock,
 // credential-like text before writing atomically and logging.
 
 type Action = EntryAction | 'expire';
-type Heading = 'Released' | 'Reply' | 'Revoked' | 'Expired';
+type Heading = 'Released' | 'Acknowledged' | 'Closed' | 'Reply' | 'Revoked' | 'Expired';
 
 /**
  * The transitions: the kinds each change applies to (any kind when absent), the status it
@@ -22,8 +22,8 @@ type Heading = 'Released' | 'Reply' | 'Revoked' | 'Expired';
  */
 const CHANGES: Record<Exclude<Action, 'create'>, { verb: string; kinds?: Kind[]; to?: Status; section?: Heading }> = {
   release: { verb: 'release', kinds: ['hold'], to: 'released', section: 'Released' },
-  ack: { verb: 'ack', kinds: ['handoff'], to: 'done' },
-  close: { verb: 'close', kinds: ['request'], to: 'done' },
+  ack: { verb: 'ack', kinds: ['handoff'], to: 'done', section: 'Acknowledged' },
+  close: { verb: 'close', kinds: ['request'], to: 'done', section: 'Closed' },
   reply: { verb: 'reply to', kinds: ['request'], section: 'Reply' },
   revoke: { verb: 'revoke', to: 'revoked', section: 'Revoked' },
   supersede: { verb: 'supersede', to: 'superseded' },
@@ -246,14 +246,16 @@ export function releaseHold(ctx: Ctx, idPrefix: string, note?: string): Entry {
   return transition(ctx, idPrefix, 'release', note);
 }
 
-/** handoff -> done. */
-export function ackHandoff(ctx: Ctx, idPrefix: string): Entry {
-  return transition(ctx, idPrefix, 'ack');
+/** handoff -> done; an optional note is appended to the body. */
+export function ackHandoff(ctx: Ctx, idPrefix: string, note?: string): Entry {
+  assertNoCredentials({ note });
+  return transition(ctx, idPrefix, 'ack', note);
 }
 
-/** request -> done. */
-export function closeRequest(ctx: Ctx, idPrefix: string): Entry {
-  return transition(ctx, idPrefix, 'close');
+/** request -> done; an optional note is appended to the body. */
+export function closeRequest(ctx: Ctx, idPrefix: string, note?: string): Entry {
+  assertNoCredentials({ note });
+  return transition(ctx, idPrefix, 'close', note);
 }
 
 /** Append a reply section to an active request; it stays active. */
