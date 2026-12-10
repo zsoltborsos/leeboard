@@ -35,8 +35,8 @@ const USAGE = `Usage: lb <command> [options]
   lb grant --title <t> --holder <who>
   lb handoff --title <t> --to <target>    also: lb request
   lb release <id> [--note <text>]
-  lb ack <id>
-  lb close <id>
+  lb ack <id> [--note <text>]
+  lb close <id> [--note <text>]
   lb reply <id> --body <text>|-
   lb revoke <id> --reason <text>
   lb revise <id> [--title <t>] [--body <text>|-] [--scope <s>] [--until <d>]

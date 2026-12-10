@@ -70,11 +70,11 @@ export function releaseCommand(ctx: Ctx, id: string | undefined, flags: WriteFla
 }
 
 export function ackCommand(ctx: Ctx, id: string | undefined, flags: WriteFlags): RunResult {
-  return summaryResult(ackHandoff(ctx, requireArg('ack', 'id', id)), flags);
+  return summaryResult(ackHandoff(ctx, requireArg('ack', 'id', id), flags.note), flags);
 }
 
 export function closeCommand(ctx: Ctx, id: string | undefined, flags: WriteFlags): RunResult {
-  return summaryResult(closeRequest(ctx, requireArg('close', 'id', id)), flags);
+  return summaryResult(closeRequest(ctx, requireArg('close', 'id', id), flags.note), flags);
 }
 
 export function replyCommand(ctx: Ctx, id: string | undefined, flags: WriteFlags): RunResult {

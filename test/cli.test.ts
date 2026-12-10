@@ -170,6 +170,8 @@ describe('exit codes and errors', () => {
     expect(result.out).toContain('--since');
     expect(result.out).toContain('lb bosun [--quick] [--dry-run] [--json]');
     expect(result.out).toContain('lb review [--peek] [--json]');
+    expect(result.out).toContain('  lb ack <id> [--note <text>]\n');
+    expect(result.out).toContain('  lb close <id> [--note <text>]\n');
     expect(result.out).toContain(
       '  lb purge --closed [--days <n>] [--dry-run]\n' +
       '                                          delete entries closed more than n days ago (default 30)\n',
@@ -253,6 +255,21 @@ describe('commands', () => {
     expect((await lb(home, ['supersede', old, '--by', next])).code).toBe(0);
     expect((await lb(home, ['list', '--status', 'superseded'])).out).toContain(old);
     expect((await lb(home, ['show', next])).out).toContain(`supersedes: [${old}]`);
+  });
+
+  it.each([
+    ['handoff', 'ack', 'Acknowledged'],
+    ['request', 'close', 'Closed'],
+  ] as const)('records an outcome note for a %s with lb %s', async (kind, command, heading) => {
+    const home = tempDir();
+    const created = await lb(home, [kind, '--title', 'An outcome', '--to', 'any', '--scope', 'global', '--body', 'Start']);
+    expect(created.code).toBe(0);
+    const id = idOf(created);
+    expect((await lb(home, [command, id, '--note', 'Outcome recorded.'], { env: sessionB })).code).toBe(0);
+    const shown = await lb(home, ['show', id]);
+    expect(shown.code).toBe(0);
+    expect(shown.out).toMatch(/^status: done$/m);
+    expect(shown.out).toMatch(new RegExp(String.raw`^## ${heading} \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z, pi/B\)\nOutcome recorded\.$`, 'm'));
   });
 
   it('lists and searches', async () => {
