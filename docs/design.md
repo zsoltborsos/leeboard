@@ -112,8 +112,8 @@ or its four-character hash when no id starts with it.
 not the owner's words). `user-stated` wins over `agent-inferred` when entries conflict.
 
 The body is the note plus the why, a few lines. Lifecycle commands append dated,
-attributed sections to it: `## Released (…)`, `## Reply (…)`, `## Revoked (…)`,
-`## Expired (…)`.
+attributed sections to it: `## Released (…)`, `## Acknowledged (…)`, `## Reply (…)`,
+`## Closed (…)`, `## Revoked (…)`, `## Expired (…)`.
 
 **Writes** are atomic: a temp file in the same directory, then a rename. New entries are
 linked into place without overwriting, so an id collision retries with a new suffix.
@@ -121,19 +121,20 @@ Nothing rewrites another entry's file except a lifecycle command on that entry.
 
 **Credentials are rejected before anything is written** (exit 2). The check covers the
 kind, scope, title, body, release, holder, target, blocks and until fields, and the text
-of a reply, revoke reason or release note. Four patterns: provider-style tokens (`ghp_`,
-`github_pat_`, `sk-`, `gsk_`, `hf_` prefixes), PEM private-key headers, URLs with an
-embedded `user:password@`, and `Bearer` tokens. The error names the field, never the
-value. Point to where a secret lives instead of writing it.
+of a reply, revoke reason or note from `release`, `ack` or `close`. Four patterns:
+provider-style tokens (`ghp_`, `github_pat_`, `sk-`, `gsk_`, `hf_` prefixes), PEM
+private-key headers, URLs with an embedded `user:password@`, and `Bearer` tokens.
+The error names the field, never the value. Point to where a secret lives instead of
+writing it.
 
 ### 4.1 Lifecycle
 
 | Command | Applies to | Result |
 |---|---|---|
 | `lb release <id> [--note]` | hold | status `released`; the note is appended |
-| `lb ack <id>` | handoff | status `done` |
+| `lb ack <id> [--note <text>]` | handoff | status `done`; a nonblank note appends an `Acknowledged` section |
 | `lb reply <id> --body` | request | appends a `Reply` section; stays active |
-| `lb close <id>` | request | status `done` |
+| `lb close <id> [--note <text>]` | request | status `done`; a nonblank note appends a `Closed` section |
 | `lb revoke <id> --reason` | any | status `revoked`; the reason is appended |
 | `lb supersede <old> --by <new>` | any | old becomes `superseded`; new gains `supersedes: [old]` |
 | `lb revise <id> …` | any | wording, scope or kind fields change in place; the id stays |
@@ -318,7 +319,9 @@ lb hold    --title <t> --release <text> [--blocks a,b] [--until <date>]
 lb grant   --title <t> --holder <who>
 lb handoff --title <t> --to <target> [--body <text>|-]
 lb request --title <t> --to <target> [--body <text>|-]
-lb release <id> [--note]     lb ack <id>     lb close <id>
+lb release <id> [--note]
+lb ack <id> [--note <text>]
+lb close <id> [--note <text>]
 lb reply <id> --body <text>|-     lb revoke <id> --reason <text>
 lb revise <id> [--title] [--body] [--scope] [--until] [--release] [--blocks] [--holder] [--to]
 lb supersede <old-id> --by <new-id>

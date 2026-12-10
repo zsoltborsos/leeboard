@@ -176,7 +176,8 @@ handoffs and requests for every agent session.
   condition, and continue only on their word.
 - The brief lists titles. Run `lb show <id>` when a title bears on the work. Act on
   inbox handoffs and requests addressed to you, then `lb ack`, or `lb reply` and
-  `lb close`.
+  `lb close`. Use the optional `--note "<outcome>"` with `lb ack` or `lb close` to record
+  how it ended.
 - Read the `memory` skill before writing or changing an entry.
 - If `lb` is missing or fails, continue normally and mention it once.
 ````

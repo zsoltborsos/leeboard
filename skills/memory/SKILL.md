@@ -81,8 +81,8 @@ Read before you change: `lb show <id>` (ids accept a unique prefix or their four
 - A hold's condition has ended: `lb release <id> --note "…"`, on the user's word or when
   the release condition is plainly met. A hold someone else placed is theirs to release
   unless the user says otherwise.
-- A handoff you have taken up: `lb ack <id>`. A request: `lb reply <id> --body "…"`,
-  then `lb close <id>` when it is settled.
+- A handoff you have taken up: `lb ack <id> --note "<outcome>"`. A request:
+  `lb reply <id> --body "…"`, then `lb close <id> --note "<outcome>"` when it is settled.
 
 ## Looking things up
 
