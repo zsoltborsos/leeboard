@@ -139,11 +139,26 @@ describe('annotateSuccessors', () => {
     const makeResolver = vi.fn(createSuccessorResolver);
     annotateSuccessors(home, now, items, { listEntries: scan, makeResolver });
     expect(scan).toHaveBeenCalledExactlyOnceWith(home);
-    expect(makeResolver).toHaveBeenCalledExactlyOnceWith([a, b, c], now);
+    expect(makeResolver).toHaveBeenCalledTimes(1);
+    expect(makeResolver.mock.calls[0]![0]).toBe(scan.mock.results[0]!.value);
+    expect(makeResolver.mock.calls[0]![1]).toBe(now);
     expect(items).toStrictEqual([
       { id: a.id, status: 'superseded', supersededBy: [b.id], current },
       { id: b.id, status: 'superseded', supersededBy: [c.id], current },
       { id: c.id, status: 'active' },
+    ]);
+  });
+
+  it('preserves scan order when choosing between live successors', () => {
+    const first = sampleEntry({ id: 'rule-first-0001', supersedes: [a.id] });
+    const second = sampleEntry({ id: 'rule-second-0002', supersedes: [a.id] });
+    const items = [{ id: a.id, status: a.status }];
+    annotateSuccessors(tempDir(), now, items, {
+      listEntries: () => [a, second, first],
+      makeResolver: createSuccessorResolver,
+    });
+    expect(items).toStrictEqual([
+      { id: a.id, status: 'superseded', supersededBy: [second.id, first.id], current: second.id },
     ]);
   });
 
