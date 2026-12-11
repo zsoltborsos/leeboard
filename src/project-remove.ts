@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { changeStore } from './change.js';
 import type { Ctx } from './context.js';
 import { EXIT, LeeboardError } from './errors.js';
-import { requirePermission } from './policy.js';
 import { listProjects, type Project } from './projects.js';
 import { formatFrontmatter } from './entry.js';
-import { listEntries, withRevisionLock, writeFileAtomic } from './store.js';
+import { writeFileAtomic } from './store.js';
 
 export type RemoveResult = { removed: string } | { project: Project; droppedPaths: string[] };
 
@@ -15,11 +15,10 @@ export type RemoveResult = { removed: string } | { project: Project; droppedPath
  * it: purge or move those first, so nothing is left without a folder. Owner's call, as purge.
  */
 export function removeProject(ctx: Ctx, name: string, paths: string[] = []): RemoveResult {
-  requirePermission(ctx.identity, { action: 'project-remove' });
   const usage = (message: string): never => {
     throw new LeeboardError(message, EXIT.USAGE);
   };
-  return withRevisionLock(ctx.home, () => {
+  return changeStore(ctx, (store) => {
     const project = listProjects(ctx.home).find((p) => p.name === name) ?? usage(`no project named '${name}'`);
 
     if (paths.length > 0) {
@@ -34,7 +33,7 @@ export function removeProject(ctx: Ctx, name: string, paths: string[] = []): Rem
     }
 
     const scope = `project:${name}`;
-    const blockers = listEntries(ctx.home)
+    const blockers = store.entries()
       .filter((entry) => entry.scope === scope || (entry.status === 'active' && entry.to === scope))
       .map((entry) => entry.id);
     const entriesDir = join(ctx.home, 'projects', name, 'entries');
@@ -48,5 +47,5 @@ export function removeProject(ctx: Ctx, name: string, paths: string[] = []): Rem
     }
     rmSync(join(ctx.home, 'projects', name), { recursive: true, force: true });
     return { removed: name };
-  });
+  }, 'project-remove');
 }
