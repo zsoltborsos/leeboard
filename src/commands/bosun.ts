@@ -17,7 +17,7 @@ export interface BosunReport {
   deadReferences: { entry: Summary; paths: string[] }[];
   staleReferences: {
     entry: Summary;
-    citations: { id: string; status: 'superseded' | 'revoked' | 'missing' | 'expired'; current: string | null }[];
+    citations: { id: string; status: 'superseded' | 'revoked' | 'missing'; current: string | null }[];
   }[];
   duplicates: { scope: string; title: string; entries: Summary[] }[];
   staleHolds: { entry: Summary; untouchedDays: number }[];
@@ -51,13 +51,9 @@ export function bosun(ctx: Ctx, options: { dryRun?: boolean } = {}): BosunReport
   const sorted = scan.entries.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const actor: Ctx = { ...ctx, identity: { ...ctx.identity, harness: 'bosun' } };
   const localRoots = [homedir(), ...listProjects(ctx.home).flatMap((project) => project.paths)];
-  const expiredIds = new Set<string>();
   const entries = sorted.map((snapshot) => {
     const { entry, expired } = expireLapsed(actor, snapshot, { dryRun: report.dryRun });
-    if (expired) {
-      expiredIds.add(entry.id);
-      report.expired.push(summarize(entry));
-    }
+    if (expired) report.expired.push(summarize(entry));
     return entry;
   });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
@@ -74,7 +70,6 @@ export function bosun(ctx: Ctx, options: { dryRun?: boolean } = {}): BosunReport
       const target = byId.get(id);
       if (!target) citations.push({ id, status: 'missing', current: null });
       else if (target.status === 'revoked') citations.push({ id, status: 'revoked', current: null });
-      else if (target.status === 'expired' && expiredIds.has(id)) citations.push({ id, status: 'expired', current: null });
       else if (target.status === 'superseded') {
         citations.push({ id, status: 'superseded', current: resolveSuccessor(id).current?.id ?? null });
       }
