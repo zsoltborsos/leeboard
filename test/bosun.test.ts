@@ -73,7 +73,7 @@ describe('Bosun expiry', () => {
     expect(listEntries(home)).toHaveLength(2); // Never deletes.
   });
 
-  it('does not touch missing, unreadable or future until values, other kinds, or nonactive entries', () => {
+  it('does not touch missing, unreadable or future until values, or nonactive entries', () => {
     const { home, ctx, put } = setup();
     let index = 0;
     for (const kind of ['hold', 'handoff'] as const) {
@@ -84,12 +84,17 @@ describe('Bosun expiry', () => {
         put({ id: `${kind}-inactive-${index++}`, kind, status, until: '2026-10-01' });
       }
     }
-    for (const kind of ['rule', 'grant', 'reference', 'request'] as const) {
-      put({ id: `${kind}-other-0001`, kind, until: '2026-10-01' });
-    }
     const before = snapshot(home);
     expect(bosun(ctx).expired).toEqual([]);
     expect(snapshot(home)).toEqual(before);
+  });
+
+  it('expires lapsed entries of every kind, since none can be changed once lapsed', () => {
+    const { home, ctx, put } = setup();
+    const kinds = ['rule', 'grant', 'reference', 'request'] as const;
+    for (const kind of kinds) put({ id: `${kind}-other-0001`, kind, until: '2026-10-01' });
+    expect(ids(bosun(ctx).expired).sort()).toEqual(kinds.map((kind) => `${kind}-other-0001`).sort());
+    expect(listEntries(home).map((entry) => entry.status)).toEqual(kinds.map(() => 'expired'));
   });
 
   it('honours the end of a date-only UTC day and strict timestamp boundaries', () => {
@@ -337,14 +342,15 @@ describe('Bosun stale entry references', () => {
     expect(earlier.staleReferences[0]!.citations).toEqual([
       { id: old.id, status: 'superseded', current: end.id },
     ]);
+    expect(snapshot(home)).toEqual(before);
     const report = bosun(ctx);
     expect(report.staleReferences).toEqual([{
       entry: expect.objectContaining({ id: citing.id }),
       citations: [{ id: old.id, status: 'superseded', current: null }],
     }]);
-    expect(renderBosun(report)).toBe(`## Stale entry references\n- [${citing.id}] Follow this — cites ${old.id} (superseded; no active successor)\n`);
-    expect(findEntry(home, end.id).status).toBe('active');
-    expect(snapshot(home)).toEqual(before);
+    expect(renderBosun(report)).toBe(`## Expired\n- [${end.id}] Sample\n\n## Stale entry references\n- [${citing.id}] Follow this — cites ${old.id} (superseded; no active successor)\n`);
+    expect(ids(report.expired)).toEqual([end.id]);
+    expect(findEntry(home, end.id).status).toBe('expired');
   });
 
   it('reports superseded ids without active successors, including closed endpoints and cycles', () => {

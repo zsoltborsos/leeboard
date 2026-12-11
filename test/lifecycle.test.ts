@@ -8,6 +8,7 @@ import {
   type NewEntry,
   releaseHold,
   replyToRequest,
+  reviseEntry,
   revokeEntry,
   supersedeEntry,
 } from '../src/change.js';
@@ -561,5 +562,41 @@ describe("bosun guard: the owner's words", () => {
     const entry = ownerSaid(home, { kind: 'rule', title: 'A rule' });
     const ctx: Ctx = { home, cwd: tempDir(), now: LATER, identity: { harness: harness as Harness | null, session: 'Z', origin: 'agent-inferred' } };
     expect(revokeEntry(ctx, entry.id, 'owner changed their mind').status).toBe('revoked');
+  });
+});
+
+describe('lapsed entries', () => {
+  // design.md §3: an entry past its `until` is not active, even before Bosun writes `expired`.
+  it.each([
+    ['release', { kind: 'hold', release: 'r' }, (ctx: Ctx, id: string) => releaseHold(ctx, id)],
+    ['ack', { kind: 'handoff', to: 'any' }, (ctx: Ctx, id: string) => ackHandoff(ctx, id)],
+    ['revoke', { kind: 'hold', release: 'r' }, (ctx: Ctx, id: string) => revokeEntry(ctx, id, 'why')],
+    ['revise', { kind: 'handoff', to: 'any' }, (ctx: Ctx, id: string) => reviseEntry(ctx, id, { until: '2026-10-30' })],
+    ['supersede', { kind: 'hold', release: 'r' }, (ctx: Ctx, id: string, by: string) => supersedeEntry(ctx, id, by)],
+    ['close', { kind: 'request', to: 'any' }, (ctx: Ctx, id: string) => closeRequest(ctx, id)],
+    ['reply to', { kind: 'request', to: 'any' }, (ctx: Ctx, id: string) => replyToRequest(ctx, id, 'late')],
+  ] as const)('refuses to %s a lapsed entry with exit 5 and changes nothing', (_verb, fields, act) => {
+    const { home, other, add } = setup();
+    const lapsed = add({ title: 'Lapsed', until: '2026-10-17T18:00:00Z', ...fields });
+    const replacement = add({ kind: 'hold', title: 'Replacement', release: 'r' });
+    const before = dump(home, [lapsed, replacement]);
+    const error = failure(() => act(other, lapsed.id, replacement.id));
+    expect(error.exitCode).toBe(EXIT.BAD_TRANSITION);
+    expect(error.message).toContain('status lapsed');
+    expect(dump(home, [lapsed, replacement])).toBe(before);
+  });
+
+  it('refuses a past until on create and revise (exit 1), so a typo cannot strand an entry', () => {
+    const { home, author, other, add } = setup();
+    const created = failure(() => add({ kind: 'rule', title: 'Typo', until: '2026-10-16' }));
+    expect(created.exitCode).toBe(EXIT.USAGE);
+    expect(created.message).toBe("--until '2026-10-16' has already passed");
+    expect(logCount(home)).toBe(0);
+    const rule = createEntry(author, { scope: 'global', kind: 'rule', title: 'Ends later', until: '2026-10-30' });
+    const before = dump(home, [rule]);
+    expect(failure(() => reviseEntry(other, rule.id, { until: '2026-10-17T23:00:00Z' })).exitCode).toBe(EXIT.USAGE);
+    expect(dump(home, [rule])).toBe(before);
+    // Same-day date-only `until` runs to the end of that UTC day, so it is still ahead.
+    expect(reviseEntry(other, rule.id, { until: '2026-10-18' }).until).toBe('2026-10-18');
   });
 });

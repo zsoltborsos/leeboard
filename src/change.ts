@@ -1,6 +1,6 @@
 import type { Ctx } from './context.js';
 import { assertNoCredentials } from './credentials.js';
-import { type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, type RevisionBefore, type Status, timestamp } from './entry.js';
+import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, type RevisionBefore, type Status, timestamp } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { type LogEvent, type LogLine, logChange } from './log.js';
 import { type EntryAction, requirePermission } from './policy.js';
@@ -28,7 +28,7 @@ const CHANGES: Record<Exclude<Action, 'create'>, { verb: string; kinds?: Kind[];
   revoke: { verb: 'revoke', to: 'revoked', section: 'Revoked' },
   supersede: { verb: 'supersede', to: 'superseded' },
   revise: { verb: 'revise' },
-  expire: { verb: 'expire', kinds: ['hold', 'handoff'], to: 'expired', section: 'Expired' },
+  expire: { verb: 'expire', to: 'expired', section: 'Expired' },
 };
 
 export interface NewEntry {
@@ -46,13 +46,13 @@ export interface NewEntry {
 
 export type RevisionInput = Partial<Omit<NewEntry, 'kind'>>;
 
-/** Exit 5 unless the entry is active and one of the kinds the change applies to. */
-function requireApplies(entry: Entry, action: Exclude<Action, 'create'>): void {
+/** Exit 5 unless the entry is active (not lapsed) and one of the kinds the change applies to. */
+function requireApplies(entry: Entry, action: Exclude<Action, 'create' | 'expire'>, now: Date): void {
   const { verb, kinds } = CHANGES[action];
-  if (entry.status === 'active' && (!kinds || kinds.includes(entry.kind))) return;
+  if (isActive(entry, now) && (!kinds || kinds.includes(entry.kind))) return;
   const wanted = kinds ? `an active ${kinds.join(' or ')}` : 'an active entry';
   throw new LeeboardError(
-    `cannot ${verb} ${entry.id}: needs ${wanted} (it is a ${entry.kind}, status ${entry.status})`,
+    `cannot ${verb} ${entry.id}: needs ${wanted} (it is a ${entry.kind}, status ${displayStatus(entry, now)})`,
     EXIT.BAD_TRANSITION,
   );
 }
@@ -110,6 +110,13 @@ function validateFields(home: string, fields: NewEntry & { scope: string }): voi
   scopeDir(home, fields.scope);
 }
 
+/** A supplied `until` must still lie ahead: a past one would leave the entry lapsed at once. */
+function requireFutureUntil(until: string | undefined, now: Date): void {
+  if (until !== undefined && !isActive({ status: 'active', until }, now)) {
+    throw usage(`--until '${until}' has already passed`);
+  }
+}
+
 /** `## Heading (timestamp, who)` and the text, if any: a dated, attributed section for the end of a body. */
 function section(heading: Heading, stamp: string, who: string, text: string): string {
   const trimmed = text.trim();
@@ -164,6 +171,7 @@ export function createEntry(ctx: Ctx, input: NewEntry): Entry {
   const release = normalized.release;
   const scope = input.scope ?? defaultScope(ctx);
   validateFields(ctx.home, { ...normalized, kind, title, scope });
+  requireFutureUntil(normalized.until, ctx.now);
 
   const stamp = timestamp(ctx.now);
   const entry: Entry = {
@@ -202,9 +210,10 @@ export function reviseEntry(ctx: Ctx, idPrefix: string, input: RevisionInput): E
   return withRevisionLock(ctx.home, () => {
     const entry = findEntry(ctx.home, idPrefix);
     requirePermission(ctx.identity, { action: 'revise', entry });
-    requireApplies(entry, 'revise');
+    requireApplies(entry, 'revise', ctx.now);
     const candidate: Entry = { ...entry, ...normalizeFields(input) };
     validateFields(ctx.home, candidate);
+    requireFutureUntil(input.until, ctx.now);
     const before: RevisionBefore = {
       title: entry.title, body: entry.body, scope: entry.scope, updated: entry.updated,
     };
@@ -235,7 +244,7 @@ function transition(ctx: Ctx, idPrefix: string, action: 'release' | 'ack' | 'clo
   return withRevisionLock(ctx.home, () => {
     const entry = findEntry(ctx.home, idPrefix);
     requirePermission(ctx.identity, { action, entry });
-    requireApplies(entry, action);
+    requireApplies(entry, action, ctx.now);
     return apply(ctx, entry, action, text);
   });
 }
@@ -281,7 +290,7 @@ export function supersedeEntry(ctx: Ctx, oldIdPrefix: string, newIdPrefix: strin
     if (old.id === replacement.id) {
       throw new LeeboardError(`cannot supersede ${old.id} by itself`, EXIT.BAD_TRANSITION);
     }
-    requireApplies(old, 'supersede');
+    requireApplies(old, 'supersede', ctx.now);
     replacement.supersedes = [...new Set([...(replacement.supersedes ?? []), old.id])];
     replacement.updated = timestamp(ctx.now);
     save(ctx, replacement, 'updated');
@@ -291,12 +300,12 @@ export function supersedeEntry(ctx: Ctx, oldIdPrefix: string, newIdPrefix: strin
 }
 
 /**
- * An active hold or handoff whose `until` has passed -> expired, with a bare Expired
+ * An active entry whose `until` has passed -> expired, with a bare Expired
  * section. Returns false, changing nothing, for any other entry. A dry run changes the
  * entry in memory only.
  */
 export function expireLapsed(ctx: Ctx, entry: Entry, options: { dryRun?: boolean } = {}): boolean {
-  const lapsed = (candidate: Entry) => candidate.status === 'active' && CHANGES.expire.kinds!.includes(candidate.kind) && !isActive(candidate, ctx.now);
+  const lapsed = (candidate: Entry) => candidate.status === 'active' && !isActive(candidate, ctx.now);
   if (!lapsed(entry)) return false;
   if (options.dryRun) {
     apply(ctx, entry, 'expire', '', true);

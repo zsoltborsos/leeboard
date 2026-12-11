@@ -95,7 +95,7 @@ Required: `id`, `kind`, `scope`, `status`, `title`, `created`, `updated`. Option
 
 | Field | Used by | Meaning |
 |---|---|---|
-| `until` | hold, handoff | ISO date or date-time after which the entry stops being active |
+| `until` | any (mostly hold, handoff) | ISO date or date-time after which the entry stops being active; must not already have passed when written |
 | `release` | hold (required) | When the hold ends, in words |
 | `blocks` | hold | Action tags a gate checks, for example `[push, deploy]` |
 | `holder` | grant (required) | Who holds the grant |
@@ -138,7 +138,7 @@ writing it.
 | `lb revoke <id> --reason` | any | status `revoked`; the reason is appended |
 | `lb supersede <old> --by <new>` | any | old becomes `superseded`; new gains `supersedes: [old]` |
 | `lb revise <id> …` | any | wording, scope or kind fields change in place; the id stays |
-| Bosun expiry | hold, handoff | status `expired` once `until` has passed |
+| Bosun expiry | any | status `expired` once `until` has passed |
 | `lb purge <id>…` / `lb purge --closed [--days <n>]` | any status | the entry is deleted (see Purge) |
 
 Each applies only to an active entry; otherwise it exits 5. Purge is the exception.
@@ -479,7 +479,8 @@ git history. Deleting is the owner's `lb purge` (section 4.1).
 
 `lb bosun` is deterministic, reads the whole store, and uses no LLM. It reports:
 
-- **Expired**: active holds and handoffs past `until` become `expired`.
+- **Expired**: active entries past `until` become `expired`. Nothing else can change a
+  lapsed entry, so expiry covers every kind.
 - **Dead references**: active references naming an absolute or `~/` path that does not
   exist. A path is checked only if the reference is machine-scoped, or the path is under
   the home directory or a registered project path; paths on other hosts and API routes

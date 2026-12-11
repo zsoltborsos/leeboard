@@ -15,7 +15,9 @@ Leeboard 0.1.0 is feature-complete for its first public release and not yet tagg
   active entries unless `--all` (an author-filtered `list` shows every status).
   Active views exclude lapsed entries; all-status views and `show` display them as
   `lapsed`, without changing the stored entry or log. Reads use the context clock;
-  supersede chains ending at lapsed entries have no current replacement.
+  supersede chains ending at lapsed entries have no current replacement. Lifecycle
+  commands, `revise` and `supersede` refuse a lapsed entry (exit 5); only Bosun expiry
+  acts on it, for every kind. A create or revise whose `until` has passed exits 1.
   `lb --version` / `lb -v` prints the installed package version. `--status` is accepted
   only by `list`; any other command exits USAGE (`revise` with its own message).
   `lb ack` and `lb close` take an optional `--note` recording the outcome. `lb review`

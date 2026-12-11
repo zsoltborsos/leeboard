@@ -238,10 +238,12 @@ describe('revision review details', () => {
 
   it.each([false, true])('keeps lifecycle-active revisions visible after until passes (details=%s)', (details) => {
     const { home, A, B } = world();
+    // Changes land before `until` passes; review runs after, when it has lapsed.
+    const beforeUntil: Ctx = { ...A, now: new Date('2026-10-17T12:00:00Z') };
     const existing = createEntry(A, { kind: 'request', title: 'Original', to: 'any' });
     review(B);
-    reviseEntry(A, existing.id, { title: 'Revised', until: '2026-10-17' });
-    replyToRequest(A, existing.id, 'Later reply');
+    reviseEntry(beforeUntil, existing.id, { title: 'Revised', until: '2026-10-17' });
+    replyToRequest(beforeUntil, existing.id, 'Later reply');
     const data = review(B, { details, peek: true });
     expect(data.changed).toMatchObject([{ id: existing.id, title: 'Revised', status: 'active' }]);
     expect(data.new).toEqual([]);
@@ -252,8 +254,8 @@ describe('revision review details', () => {
 
     // Expiry dates must not override either New or Closed precedence.
     const fresh = createEntry(A, { kind: 'rule', title: 'Fresh' });
-    reviseEntry(A, fresh.id, { title: 'Fresh revised', until: '2026-10-17' });
-    revokeEntry(A, existing.id, 'Closed');
+    reviseEntry(beforeUntil, fresh.id, { title: 'Fresh revised', until: '2026-10-17' });
+    revokeEntry(beforeUntil, existing.id, 'Closed');
     const final = review(B, { details });
     expect(final.new.map((item) => item.id)).toEqual([fresh.id]);
     expect(final.changed).toEqual([]);

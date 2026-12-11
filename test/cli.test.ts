@@ -665,10 +665,13 @@ describe('lb bosun', () => {
 
   it('supports dry-run and JSON, expires on disk with caller attribution, then reports nothing new', async () => {
     const home = tempDir('lb-home-');
-    const added = await lb(home, ['hold', '--title', 'Lapsed hold', '--release', 'r', '--until', '2000-01-01', '--json'], { env: sessionA });
+    const added = await lb(home, ['hold', '--title', 'Lapsed hold', '--release', 'r', '--until', '2099-01-01', '--json'], { env: sessionA });
     expect(added.code).toBe(0);
     const id = JSON.parse(added.out).id;
     const file = join(home, 'global', 'entries', `${id}.md`);
+    // Writes refuse a past until, so let the hold lapse by moving its date back on disk.
+    writeFileSync(file, readFileSync(file, 'utf8').replace('2099-01-01', '2000-01-01'));
+    expect(readFileSync(file, 'utf8')).toContain('2000-01-01');
     const before = [readFileSync(file, 'utf8'), readFileSync(join(home, 'log.jsonl'), 'utf8')];
     const dry = await lb(home, ['bosun', '--dry-run', '--json'], { env: sessionB });
     expect(dry.code).toBe(0);

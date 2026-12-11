@@ -41,7 +41,7 @@ describe('check', () => {
   it('ignores released holds and holds whose until has passed', () => {
     const { ctx } = world('2026-11-03T12:00:00Z');
     const released = createEntry(ctx, { kind: 'hold', title: 'Released', release: 'r', blocks: ['t'] });
-    createEntry(ctx, { kind: 'hold', title: 'Expired', release: 'r', blocks: ['t'], until: '2026-11-02' });
+    createEntry({ ...ctx, now: new Date('2026-11-01T00:00:00Z') }, { kind: 'hold', title: 'Expired', release: 'r', blocks: ['t'], until: '2026-11-02' });
     const today = createEntry(ctx, { kind: 'hold', title: 'Ends today', release: 'r', blocks: ['t'], until: '2026-11-03' });
     releaseHold(ctx, released.id);
 

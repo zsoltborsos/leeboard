@@ -281,7 +281,7 @@ unattended over `pi`. Section 9.3 of [docs/design.md](docs/design.md) has the de
 
 Agents write freely, so something has to keep the store small and consistent.
 
-- `lb bosun` is the quick pass. It uses no LLM. It expires holds and handoffs past their
+- `lb bosun` is the quick pass. It uses no LLM. It expires active entries past their
   `until` date and reports dead path references, entries citing superseded or missing
   entries, exact duplicates, holds untouched for a week, and files that cannot be parsed.
   `--dry-run` changes nothing.

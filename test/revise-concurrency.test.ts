@@ -43,7 +43,7 @@ async function stopWriters(releaseFile: string, writers: ReturnType<typeof write
 
 const lifecycleCases: {
   name: string; kind: Kind; args: (id: string) => string[]; status: Status;
-  section?: string; replacement?: boolean; postpone?: boolean;
+  section?: string; replacement?: boolean;
 }[] = [
   { name: 'release', kind: 'hold', args: (id) => ['release', id, '--note', 'Lifecycle note'], status: 'released', section: 'Released' },
   { name: 'ack', kind: 'handoff', args: (id) => ['ack', id], status: 'done' },
@@ -53,12 +53,17 @@ const lifecycleCases: {
   { name: 'supersede old', kind: 'rule', args: (id) => ['supersede', id, '--by', 'rule-next-0002'], status: 'superseded', replacement: true },
   { name: 'supersede replacement', kind: 'rule', args: (id) => ['supersede', 'rule-next-0002', '--by', id], status: 'active', replacement: true },
   { name: 'expiry', kind: 'hold', args: () => ['bosun', '--quick'], status: 'expired', section: 'Expired' },
-  { name: 'postponed expiry', kind: 'handoff', args: () => ['bosun', '--quick'], status: 'expired', section: 'Expired', postpone: true },
 ];
 
-function setupMixed(kind: Kind, replacement?: boolean) {
+/** Only expiry needs a lapsed entry; every other change refuses one (design.md §3). */
+const lapsedFor = (section?: string) => section === 'Expired';
+
+function setupMixed(kind: Kind, replacement?: boolean, lapsed = false) {
   const home = tempDir();
-  const original = sampleEntry({ id: `${kind}-sample-0001`, kind, body: 'Original body\n', release: 'Owner clears it', to: 'any', until: '2020-01-01' });
+  const original = sampleEntry({
+    id: `${kind}-sample-0001`, kind, body: 'Original body\n', release: 'Owner clears it', to: 'any',
+    ...(lapsed ? { until: '2020-01-01' } : {}),
+  });
   writeEntry(home, original);
   if (replacement) writeEntry(home, sampleEntry({ id: 'rule-next-0002' }));
   const releaseFile = join(tempDir(), 'release-first');
@@ -172,11 +177,12 @@ describe('concurrent revision writers', () => {
     }
   }, 10_000);
 
-  it.each(lifecycleCases)('runs $name against the revised scope and latest fields', async ({ kind, args, status, section, replacement, postpone }) => {
+  // A lapsed entry cannot be revised, so expiry never runs against a revision here.
+  it.each(lifecycleCases.filter(({ section }) => !lapsedFor(section)))('runs $name against the revised scope and latest fields', async ({ kind, args, status, section, replacement }) => {
     const { home, original, releaseFile, first, second } = setupMixed(kind, replacement);
     try {
       await Promise.all([first.ready, second.ready]);
-      first.child.send({ pause: true, args: ['revise', original.id, '--title', 'Revised title', '--body', 'Revised body', '--scope', 'machine', ...(postpone ? ['--until', '9999-01-01'] : []), ...actor('revision')] });
+      first.child.send({ pause: true, args: ['revise', original.id, '--title', 'Revised title', '--body', 'Revised body', '--scope', 'machine', ...actor('revision')] });
       await first.sampled;
       second.child.send({ pause: false, args: [...args(original.id), ...actor('lifecycle')] });
       await second.started;
@@ -187,12 +193,9 @@ describe('concurrent revision writers', () => {
       expect(results.map(({ result }) => result.code), first.stderr() + second.stderr()).toEqual([0, 0]);
 
       const entry = findEntry(home, original.id);
-      expect(entry).toMatchObject({ scope: 'machine', title: 'Revised title', status: postpone ? 'active' : status });
+      expect(entry).toMatchObject({ scope: 'machine', title: 'Revised title', status });
       let expectedBody = 'Revised body\n';
-      if (section && !postpone) {
-        expectedBody += `\n## ${section} (${entry.updated}, ${section === 'Expired' ? 'bosun' : 'pi/lifecycle'})\n`;
-        if (section !== 'Expired') expectedBody += 'Lifecycle note\n';
-      }
+      if (section) expectedBody += `\n## ${section} (${entry.updated}, pi/lifecycle)\nLifecycle note\n`;
       expect(entry.body).toBe(expectedBody);
       if (replacement) {
         const successor = findEntry(home, status === 'active' ? original.id : 'rule-next-0002');
@@ -201,7 +204,7 @@ describe('concurrent revision writers', () => {
       const lines = readLogSince(home, 0).lines.filter((line) => line.id === original.id);
       expect(lines.map((line) => [line.event, line.scope, line.status])).toEqual([
         ['revised', 'machine', 'active'],
-        ...(postpone ? [] : [[status === 'active' ? 'updated' : 'status', 'machine', status]]),
+        [status === 'active' ? 'updated' : 'status', 'machine', status],
       ]);
       expect(listEntries(home).filter((item) => item.id === original.id)).toHaveLength(1);
       expect(existsSync(join(home, 'global', 'entries', `${original.id}.md`))).toBe(false);
@@ -211,8 +214,8 @@ describe('concurrent revision writers', () => {
     }
   }, 10_000);
 
-  it.each(lifecycleCases.filter(({ postpone }) => !postpone))('waits for $name before reading revision eligibility and snapshot', async ({ kind, args, status, section, replacement }) => {
-    const { home, original, releaseFile, first, second } = setupMixed(kind, replacement);
+  it.each(lifecycleCases)('waits for $name before reading revision eligibility and snapshot', async ({ kind, args, status, section, replacement }) => {
+    const { home, original, releaseFile, first, second } = setupMixed(kind, replacement, lapsedFor(section));
     try {
       await Promise.all([first.ready, second.ready]);
       first.child.send({ pause: 'write', args: [...args(original.id), ...actor('lifecycle')] });

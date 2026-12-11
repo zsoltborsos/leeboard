@@ -79,7 +79,7 @@ describe('createEntry', () => {
     expect(failure(() => createEntry(makeCtx(), { kind: secret, title: 't' })).exitCode).toBe(EXIT.CREDENTIAL);
   });
 
-  it.each(['2026-11-03', '2024-02-29', '2026-11-03T12:34:56Z', '2026-11-03T12:34:56.123+02:00'])(
+  it.each(['2026-11-03', '2028-02-29', '2026-11-03T12:34:56Z', '2026-11-03T12:34:56.123+02:00'])(
     'accepts ISO date %s', (until) => {
       expect(createEntry(makeCtx(), { kind: 'rule', title: 't', until }).until).toBe(until);
     },
