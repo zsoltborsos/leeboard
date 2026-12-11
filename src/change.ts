@@ -330,22 +330,25 @@ export function supersedeEntry(ctx: Ctx, oldIdPrefix: string, newIdPrefix: strin
 }
 
 /**
- * An active entry whose `until` has passed -> expired, with a bare Expired
- * section. Returns false, changing nothing, for any other entry. A dry run changes the
- * entry in memory only.
+ * Return the expired entry with a bare Expired section, or null if it is not lapsed.
+ * Never mutate the input. A dry run returns the proposed result without using the store.
+ * If the locked recheck alone skips expiry, pass the refreshed snapshot to onRecheckSkipped.
  */
-export function expireLapsed(ctx: Ctx, entry: Entry, options: { dryRun?: boolean } = {}): boolean {
+export function expireLapsed(
+  ctx: Ctx,
+  entry: Entry,
+  options: { dryRun?: boolean; onRecheckSkipped?: (current: Entry) => void } = {},
+): Entry | null {
   const lapsed = (candidate: Entry) => candidate.status === 'active' && !isActive(candidate, ctx.now);
-  if (!lapsed(entry)) return false;
-  if (options.dryRun) {
-    apply(ctx, null, entry, 'expire');
-    return true;
-  }
+  if (!lapsed(entry)) return null;
+  if (options.dryRun) return apply(ctx, null, { ...entry }, 'expire');
   return changeStore(ctx, (store) => {
     // Bosun collected this snapshot before the lock: scope, status or until may differ.
-    Object.assign(entry, store.find(entry.id));
-    if (!lapsed(entry)) return false;
-    apply(ctx, store, entry, 'expire');
-    return true;
+    const current = { ...entry, ...store.find(entry.id) };
+    if (!lapsed(current)) {
+      options.onRecheckSkipped?.(current);
+      return null;
+    }
+    return apply(ctx, store, current, 'expire');
   });
 }

@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { expireLapsed } from '../change.js';
 import type { Ctx } from '../context.js';
-import { entryIdsIn, isActive, staleHoldDays, summarize, type Summary } from '../entry.js';
+import { type Entry, entryIdsIn, isActive, staleHoldDays, summarize, type Summary } from '../entry.js';
 import { usageError } from '../errors.js';
 import { listProjects } from '../projects.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
@@ -56,7 +56,15 @@ export function bosun(ctx: Ctx, options: { dryRun?: boolean } = {}): BosunReport
   const localRoots = [homedir(), ...listProjects(ctx.home).flatMap((project) => project.paths)];
 
   for (const entry of entries) {
-    if (expireLapsed(actor, entry, { dryRun: report.dryRun })) report.expired.push(summarize(entry));
+    let refreshed: Entry | undefined;
+    const expired = expireLapsed(actor, entry, {
+      dryRun: report.dryRun,
+      onRecheckSkipped: (current) => { refreshed = current; },
+    });
+    // Keep the scan record shared by byId and the successor resolver up to date.
+    const current = expired ?? refreshed;
+    if (current) Object.assign(entry, current);
+    if (expired) report.expired.push(summarize(expired));
     if (!isActive(entry, ctx.now)) continue;
 
     const summary = summarize(entry);
