@@ -3,7 +3,8 @@ import type { Kind, Status } from '../entry.js';
 import { describeHold } from '../format.js';
 import { latestChanges, logSize, readCursor, readLogSince, writeCursor } from '../log.js';
 import { addressedToMe, viewFor } from '../scope.js';
-import { createSuccessorResolver, listEntries } from '../store.js';
+import { listEntries } from '../store.js';
+import { createSuccessorResolver } from '../successor.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 
 export interface DeltaItem {

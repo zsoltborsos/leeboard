@@ -1,7 +1,8 @@
 import type { Ctx } from '../context.js';
 import { isActive, type Kind, type Origin, type RevisionBefore, type Status } from '../entry.js';
 import { latestChanges, type LogLine, readLogSince, readReviewCursor, writeReviewCursor } from '../log.js';
-import { createSuccessorResolver, listEntries, readRevision } from '../store.js';
+import { listEntries, readRevision } from '../store.js';
+import { createSuccessorResolver } from '../successor.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 
 export interface ReviewItem {

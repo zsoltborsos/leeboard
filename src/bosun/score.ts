@@ -1,6 +1,7 @@
 import { type Entry, entryIdsIn } from '../entry.js';
 import { readLogSince } from '../log.js';
-import { createSuccessorResolver, listEntries, readEntry } from '../store.js';
+import { listEntries, readEntry } from '../store.js';
+import { createSuccessorResolver } from '../successor.js';
 
 /** Scoring key for a trial fixture (`trials/bosun/expected.json`). Ids are fixture entry ids. */
 export interface Expected {

@@ -8,6 +8,7 @@ import type { Ctx } from '../src/context.js';
 import { logChange, logSize, readCursor, writeCursor } from '../src/log.js';
 import { addProject } from '../src/projects.js';
 import * as store from '../src/store.js';
+import * as successor from '../src/successor.js';
 import { lb, makeRepo, tempDir } from './helpers.js';
 
 /** One store with project alpha; sessions are different identities sharing it. */
@@ -53,7 +54,7 @@ describe('delta command results', () => {
   it.each([false, true])('indexes only once when command delivery needs successors (json=%s)', (json) => {
     const { home, A, B } = world();
     const scan = vi.spyOn(store, 'listEntries');
-    const resolve = vi.spyOn(store, 'createSuccessorResolver');
+    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
     try {
       expect(deltaCommand(B, { json })).toEqual({ code: 0, stdout: '', stderr: '' });
       expect(readCursor(home, 'B')).toBe(logSize(home));
@@ -184,7 +185,7 @@ describe('successor-aware delta', () => {
     const { home, A, B } = world();
     brief(B);
     const scan = vi.spyOn(store, 'listEntries');
-    const resolve = vi.spyOn(store, 'createSuccessorResolver');
+    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
     try {
       expect(delta(B)).toEqual([]);
       createEntry(A, { kind: 'rule', title: 'Ordinary' });

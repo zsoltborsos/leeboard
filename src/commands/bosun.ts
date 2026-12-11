@@ -7,7 +7,8 @@ import { entryIdsIn, isActive, staleHoldDays, summarize, type Summary } from '..
 import { usageError } from '../errors.js';
 import { listProjects } from '../projects.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
-import { createSuccessorResolver, listEntriesWithDiagnostics, type UnreadableEntryFile } from '../store.js';
+import { listEntriesWithDiagnostics, type UnreadableEntryFile } from '../store.js';
+import { createSuccessorResolver } from '../successor.js';
 import type { FullContext, FullFlags } from './bosun-full.js';
 
 export interface BosunReport {

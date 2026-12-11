@@ -2,7 +2,8 @@ import { displayStatus, type DisplayStatus, type Entry, KINDS, newestFirst, seri
 import type { Ctx } from '../context.js';
 import { usageError } from '../errors.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
-import { createSuccessorResolver, findEntry, listEntries, scopeDir, type SuccessorResolution } from '../store.js';
+import { findEntry, listEntries, scopeDir } from '../store.js';
+import { createSuccessorResolver, type SuccessorResolution } from '../successor.js';
 
 export type ReadCtx = Pick<Ctx, 'home' | 'now'>;
 

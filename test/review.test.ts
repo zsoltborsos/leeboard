@@ -10,6 +10,7 @@ import { type Status } from '../src/entry.js';
 import { appendLog, logChange, logSize, readCursor, readReviewCursor, writeReviewCursor } from '../src/log.js';
 import { readRevision, scopeDir, writeEntry } from '../src/store.js';
 import * as store from '../src/store.js';
+import * as successor from '../src/successor.js';
 import { lb, sampleEntry, tempDir } from './helpers.js';
 
 function world() {
@@ -185,7 +186,7 @@ describe('successor-aware owner review', () => {
     const next = createEntry(A, { kind: 'rule', title: 'Merged' });
     supersedeEntry(A, first.id, next.id);
     supersedeEntry(A, second.id, next.id);
-    const resolve = vi.spyOn(store, 'createSuccessorResolver');
+    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
     const scan = vi.spyOn(store, 'listEntries');
     try {
       expect(reviewCounts(review(B, { peek: true }))).toEqual({ new: 3, changed: 0, closed: 0 });
@@ -205,7 +206,7 @@ describe('successor-aware owner review', () => {
     const { A, B } = world();
     createEntry(A, { kind: 'rule', title: 'Ordinary' });
     const light = review(B, { peek: true });
-    const resolve = vi.spyOn(store, 'createSuccessorResolver');
+    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
     try {
       const full = reviewDetails(B, { peek: true });
       expect(full).toEqual(light);
