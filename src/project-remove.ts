@@ -47,5 +47,5 @@ export function removeProject(ctx: Ctx, name: string, paths: string[] = []): Rem
     }
     rmSync(join(ctx.home, 'projects', name), { recursive: true, force: true });
     return { removed: name };
-  }, 'project-remove');
+  }, { ownerAction: 'project-remove' });
 }

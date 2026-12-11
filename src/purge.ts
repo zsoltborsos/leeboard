@@ -62,7 +62,7 @@ export function purgeEntries(ctx: Ctx, target: PurgeTarget, options: { dryRun?: 
     }
     for (const entry of purged) store.remove(entry);
     return result;
-  }, 'purge');
+  }, { ownerAction: 'purge' });
 }
 
 function closedLongEnough(entry: Entry, now: Date, days: number): boolean {

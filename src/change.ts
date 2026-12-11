@@ -3,7 +3,7 @@ import { assertNoCredentials } from './credentials.js';
 import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, type RevisionBefore, type Status, timestamp } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { type LogEvent, type LogLine, logChange } from './log.js';
-import { type EntryAction, requirePermission } from './policy.js';
+import { type EntryAction, type PolicyAction, requirePermission } from './policy.js';
 import { resolveProject } from './projects.js';
 import { appendRevision, createEntryFile, deleteEntryFiles, findEntry, listEntries, scopeDir, withRevisionLock, writeEntry } from './store.js';
 
@@ -24,17 +24,16 @@ export interface StoreChange {
 /**
  * Change existing entries. Check owner permission first if requested (exit 6, nothing
  * written on refusal), then hold the store lock for the synchronous `change` callback.
- * Use the StoreChange methods only within that callback. `beforeLock`, if supplied,
- * runs after permission and is only for validation, not reading or writing entries.
+ * Use the StoreChange methods only within that callback. `validate`, if supplied,
+ * runs after permission and before locking, and must not read or write entries.
  */
 export function changeStore<T>(
   ctx: Ctx,
   change: (store: StoreChange) => T,
-  ownerAction?: 'purge' | 'project-rename' | 'project-remove',
-  beforeLock?: () => void,
+  { ownerAction, validate }: { ownerAction?: Exclude<PolicyAction, { entry: unknown }>['action']; validate?: () => void } = {},
 ): T {
   if (ownerAction !== undefined) requirePermission(ctx.identity, { action: ownerAction });
-  beforeLock?.();
+  validate?.();
   return withRevisionLock(ctx.home, () => change({
     entries: () => listEntries(ctx.home),
     find: (idPrefix) => findEntry(ctx.home, idPrefix),

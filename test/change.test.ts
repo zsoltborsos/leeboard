@@ -54,7 +54,7 @@ describe('changeStore', () => {
       const actor = { ...ctx, identity: { ...ctx.identity, harness } };
       const change = vi.fn((store: StoreChange) => store.remove(entry));
 
-      expect(() => changeStore(actor, change, action)).toThrow(expect.objectContaining({
+      expect(() => changeStore(actor, change, { ownerAction: action })).toThrow(expect.objectContaining({
         exitCode: EXIT.NOT_PERMITTED,
         message: `${harness} may not ${operation}; ask the owner or an interactive session`,
       }));
@@ -86,7 +86,7 @@ describe('changeStore', () => {
     expect(existsSync(historyPath)).toBe(true);
     const before = readFileSync(logPath);
 
-    changeStore(ctx, (store) => store.remove(store.find(entry.id)), 'purge');
+    changeStore(ctx, (store) => store.remove(store.find(entry.id)), { ownerAction: 'purge' });
 
     expect(existsSync(entryPath)).toBe(false);
     expect(existsSync(historyPath)).toBe(false);

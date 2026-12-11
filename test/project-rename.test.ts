@@ -59,6 +59,18 @@ describe('lb project rename', () => {
     expect(existsSync(join(home, 'projects', 'new'))).toBe(false);
   });
 
+  it('refuses Bosun before validating an invalid destination name', async () => {
+    const { home } = await storeWithProject();
+    const result = await lb(home, ['project', 'rename', 'old', 'bad name'], {
+      env: { LEEBOARD_HARNESS: 'bosun', LEEBOARD_SESSION: 'run-1' },
+    });
+    expect(result).toEqual({
+      code: EXIT.NOT_PERMITTED,
+      out: '',
+      err: 'lb: bosun may not rename projects; ask the owner or an interactive session\n',
+    });
+  });
+
   it('moves the project, every entry of any status, and requests addressed to it', async () => {
     const { home, rule, closed, inbound } = await storeWithProject();
     const result = await lb(home, ['project', 'rename', 'old', 'new', '--path', '/work/new'], { env: me });

@@ -47,7 +47,10 @@ export function renameProject(ctx: Ctx, from: string, to: string, path?: string)
     }
     rmSync(oldDir, { recursive: true, force: true });
     return renamed;
-  }, 'project-rename', () => {
-    if (!PROJECT_NAME.test(to)) fail(`invalid project name '${to}'`);
+  }, {
+    ownerAction: 'project-rename',
+    validate: () => {
+      if (!PROJECT_NAME.test(to)) fail(`invalid project name '${to}'`);
+    },
   });
 }
