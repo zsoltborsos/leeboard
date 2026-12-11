@@ -5,7 +5,7 @@ import { CLI, lb, requireBuild, sampleEntry, tempDir } from './helpers.js';
 
 function world() {
   const home = tempDir();
-  const entry = sampleEntry({ body: 'Original\n', release: 'Owner says so', blocks: ['push'], holder: 'owner', to: 'any', until: '2027-01-01' });
+  const entry = sampleEntry({ body: 'Original\n', release: 'Owner says so', blocks: ['push'], holder: 'owner', to: 'any', until: '2099-01-01' });
   writeEntry(home, entry);
   return { home, entry };
 }
@@ -26,9 +26,9 @@ describe('lb revise', () => {
 
   it('passes every supported option to persistence without changing attribution', async () => {
     const { home, entry } = world();
-    const result = await lb(home, ['revise', entry.id, '--title', 'New', '--body', '', '--scope', 'machine', '--until', '2027-02-01', '--release', 'New release', '--blocks', 'merge, deploy', '--holder', 'next', '--to', 'session:next', '--harness', 'bosun', '--session', 'run']);
+    const result = await lb(home, ['revise', entry.id, '--title', 'New', '--body', '', '--scope', 'machine', '--until', '2099-02-01', '--release', 'New release', '--blocks', 'merge, deploy', '--holder', 'next', '--to', 'session:next', '--harness', 'bosun', '--session', 'run']);
     expect(result).toMatchObject({ code: 0, err: '' });
-    expect(findEntry(home, entry.id)).toMatchObject({ ...entry, title: 'New', body: '', scope: 'machine', until: '2027-02-01', release: 'New release', blocks: ['merge', 'deploy'], holder: 'next', to: 'session:next', updated: expect.any(String) });
+    expect(findEntry(home, entry.id)).toMatchObject({ ...entry, title: 'New', body: '', scope: 'machine', until: '2099-02-01', release: 'New release', blocks: ['merge', 'deploy'], holder: 'next', to: 'session:next', updated: expect.any(String) });
   });
 
   it('preserves unspecified fields and allows empty blocks', async () => {
