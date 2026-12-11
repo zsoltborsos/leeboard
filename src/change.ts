@@ -26,14 +26,17 @@ export interface StoreChange {
 /**
  * Change existing entries. Check owner permission first if requested (exit 6, nothing
  * written on refusal), then hold the store lock for the synchronous `change` callback.
- * Use the StoreChange methods only within that callback.
+ * Use the StoreChange methods only within that callback. `beforeLock`, if supplied,
+ * runs after permission and is only for validation, not reading or writing entries.
  */
 export function changeStore<T>(
   ctx: Ctx,
   change: (store: StoreChange) => T,
   ownerAction?: 'purge' | 'project-rename' | 'project-remove',
+  beforeLock?: () => void,
 ): T {
   if (ownerAction !== undefined) requirePermission(ctx.identity, { action: ownerAction });
+  beforeLock?.();
   return withRevisionLock(ctx.home, () => change({
     entries: () => listEntries(ctx.home),
     find: (idPrefix) => findEntry(ctx.home, idPrefix),
