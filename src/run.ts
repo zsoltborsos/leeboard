@@ -105,6 +105,51 @@ const OPTIONS = {
   remote: { type: 'string', multiple: true },
 } as const;
 
+type Flag = keyof typeof OPTIONS;
+
+/** Flags every command takes: help, output format, identity and the working directory. */
+const COMMON_FLAGS: Flag[] = ['help', 'version', 'json', 'harness', 'session', 'origin', 'cwd'];
+const ENTRY_FIELDS: Flag[] = ['title', 'body', 'scope', 'until', 'release', 'blocks', 'holder', 'to'];
+
+/** The flags each command takes beyond COMMON_FLAGS; any other flag is a usage error. */
+const COMMAND_FLAGS: Record<string, Flag[]> = {
+  init: [],
+  add: ENTRY_FIELDS,
+  hold: ENTRY_FIELDS,
+  grant: ENTRY_FIELDS,
+  handoff: ENTRY_FIELDS,
+  request: ENTRY_FIELDS,
+  // revise takes --kind and --status only to refuse them with its own message.
+  revise: [...ENTRY_FIELDS, 'kind', 'status'],
+  release: ['note'],
+  ack: ['note'],
+  close: ['note'],
+  reply: ['body'],
+  revoke: ['reason'],
+  supersede: ['by'],
+  show: [],
+  list: ['kind', 'scope', 'status', 'all'],
+  search: ['all'],
+  purge: ['closed', 'days', 'dry-run'],
+  brief: [],
+  delta: [],
+  review: ['mark-seen'],
+  check: ['blocks'],
+  usage: ['since'],
+  bosun: ['quick', 'full', 'dry-run', 'runner', 'model', 'thinking', 'memory-root', 'timeout', 'if-changed'],
+  project: ['path', 'remote'],
+};
+
+function requireFlagsApply(command: string, values: Record<string, unknown>): void {
+  const accepted = COMMAND_FLAGS[command];
+  if (!accepted) return; // An unknown command is reported by dispatch.
+  for (const flag of Object.keys(values) as Flag[]) {
+    if (!COMMON_FLAGS.includes(flag) && !accepted.includes(flag)) {
+      throw usageError(`--${flag} does not apply to 'lb ${command}'`);
+    }
+  }
+}
+
 export async function run(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<RunResult> {
   try {
     return await dispatch(argv, env, cwd);
@@ -116,7 +161,6 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, cwd: string): 
 
 async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<RunResult> {
   const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
-  if (values['mark-seen'] !== undefined && positionals[0] !== 'review') throw usageError("--mark-seen applies only to 'lb review'");
   if (values.help) return ok(USAGE);
   if (values.version) {
     const { version } = JSON.parse(
@@ -126,8 +170,7 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
   }
   const [command, ...args] = positionals;
   if (!command) throw usageError('no command given (try --help)');
-  // revise refuses --status itself, with its own message.
-  if (values.status !== undefined && command !== 'list' && command !== 'revise') throw usageError("--status applies only to 'lb list'");
+  requireFlagsApply(command, values);
 
   const home = resolveHome(env);
   const readCtx: ReadCtx = { home, now: new Date() };

@@ -157,6 +157,30 @@ describe('exit codes and errors', () => {
     }
   });
 
+  it.each([
+    [['list', '--title', 'x'], 'title', 'list'],
+    [['list', '--blocks', 'deploy'], 'blocks', 'list'],
+    [['delta', '--since', '2020-01-01'], 'since', 'delta'],
+    [['brief', '--note', 'x'], 'note', 'brief'],
+    [['release', 'hold-x', '--reason', 'x'], 'reason', 'release'],
+    [['hold', '--title', 't', '--release', 'r', '--note', 'x'], 'note', 'hold'],
+    [['bosun', '--days', '3'], 'days', 'bosun'],
+    [['show', 'x', '--all'], 'all', 'show'],
+    [['list', '--mark-seen'], 'mark-seen', 'list'],
+  ])('rejects a flag the command does not take, before touching the store: %j', async (args, flag, command) => {
+    const home = tempDir('lb-home-');
+    expect(await lb(home, args, { env: sessionA })).toEqual({ code: 1, out: '', err: `lb: --${flag} does not apply to 'lb ${command}'\n` });
+    expect(readdirSync(home)).toEqual([]);
+  });
+
+  it('accepts identity, --cwd and --json on every command', async () => {
+    const home = tempDir('lb-home-');
+    for (const args of [['brief'], ['delta'], ['list'], ['check', '--blocks', 'deploy'], ['review'], ['usage'], ['project', 'list']]) {
+      const result = await lb(home, [...args, '--harness', 'pi', '--session', 's', '--origin', 'agent-inferred', '--cwd', home, '--json']);
+      expect(result.code, args.join(' ')).toBe(0);
+    }
+  });
+
   it('prints usage for --help and exits 0, advertising the list filters and exit code 6', async () => {
     const result = await lb(tempDir('lb-home-'), ['--help']);
     expect(result.code).toBe(0);
@@ -333,7 +357,7 @@ describe('commands', () => {
     [['show', 'x', '--status', 'active']],
   ])('rejects --status outside list: %j', async (args) => {
     const home = tempDir('lb-home-');
-    expect(await lb(home, args)).toEqual({ code: 1, out: '', err: "lb: --status applies only to 'lb list'\n" });
+    expect(await lb(home, args)).toEqual({ code: 1, out: '', err: `lb: --status does not apply to 'lb ${args[0]}'\n` });
 
     if (args[0] === 'purge') {
       initStore(home);
@@ -347,7 +371,7 @@ describe('commands', () => {
 
       const result = await lb(home, ['purge', '--closed', '--status', ''], { env: sessionA });
       expect(result.code, 'empty --status must block purge').toBe(EXIT.USAGE);
-      expect(result).toEqual({ code: 1, out: '', err: "lb: --status applies only to 'lb list'\n" });
+      expect(result).toEqual({ code: 1, out: '', err: "lb: --status does not apply to 'lb purge'\n" });
       expect(readFileSync(entryPath)).toEqual(entryBytes);
       expect(readFileSync(logPath)).toEqual(logBytes);
     }
