@@ -5,8 +5,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-- Helmraiser `entry-change-seam`: every stored-entry change goes through one
-  `changeStore` module in `src/change.ts` (architecture review, 11 Dec, candidate 1).
 - Upload `docs/brand/leeboard-social.png` as the repository's social preview
   (Settings → General; the API cannot set it).
 - Rerun the opt-in speed test on an idle machine:
