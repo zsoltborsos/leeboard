@@ -311,7 +311,7 @@ lb init
 lb brief   [--cwd]               session-start orientation
 lb delta   [--cwd]               entries changed since this session's cursor
 lb check   --blocks <tag> [--cwd]  exit 3 if an active hold blocks the tag
-lb review  [--peek]              owner digest of changes; marks it seen unless --peek
+lb review  [--mark-seen] [--json] owner digest of changes; marks it seen only on request
 lb usage   [--since <ISO date>]  observed brief and check usage
 
 lb add <rule|reference|grant|hold|handoff|request> --title <t> [--body <text>|-] [--scope <s>]
@@ -374,9 +374,9 @@ id; the first call with a new id sets the cursor to the end of the log and print
 nothing. With nothing new it prints nothing.
 
 `lb review` is the owner's view: everything new, changed or closed across the whole store
-since the owner last looked, with who created it (new entries) or who made the latest
-change (changed and closed ones), its origin, and what a revision
-changed. It moves the owner's cursor unless `--peek` is given.
+since the owner last marked the digest as seen, with who created it (new entries) or who
+made the latest change (changed and closed ones), its origin, and what a revision
+changed. In either text or JSON, it moves the owner's cursor only with `--mark-seen`.
 
 ## 8. Delivery to harnesses
 
@@ -584,8 +584,8 @@ run the fixture through a fake runner, where the ideal changes score 100.
 ## 11. Owner review and measurement
 
 **Review.** Nothing waits on review. Interactive briefs carry one line when something is
-new since the owner last looked; `lb review` lists it with ids. The owner replies in
-plain words ("drop 3, fix 5") and the agent applies it.
+new since the owner last marked the digest as seen; `lb review` lists it with ids. The
+owner replies in plain words ("drop 3, fix 5") and the agent applies it.
 
 **Measurement.** There is no "was this helpful?" prompt. `lb brief` and `lb check` each
 append one record (time, harness, session, project, directory, and entry count and size

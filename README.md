@@ -135,6 +135,7 @@ lb list --status lapsed           # active on disk, but past their until date
 lb search pipefail                # find active entries (--all adds closed and lapsed ones)
 lb delta --session "$SESSION_ID"  # what other sessions changed since your brief
 lb review                         # the owner's digest of what changed
+lb review --mark-seen             # show the digest and mark it seen
 lb usage                          # how often briefs and checks actually ran
 ```
 
