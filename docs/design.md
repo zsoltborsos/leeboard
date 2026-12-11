@@ -157,12 +157,13 @@ writes the new file before removing the old one. A body-free `revised` event goe
 log with the history record's byte offset and the changed fields. `lb review` reads the
 history; `brief` and `delta` never do.
 
-**Locking.** Revisions, lifecycle changes, supersede, expiry and project rename share one
-store-wide lock, the directory `state/revision.lock`, with an `owner.json` holding its
-acquisition time. A waiter recovers a lock older than ten seconds and gives up after
-fifteen seconds without changing anything. Process liveness is not used, because
-sandboxed agents may live in another PID namespace. Creating an entry takes no lock, so a
-busy lock never stops an agent adding one. Reads never lock.
+**Locking.** Revisions, lifecycle changes, supersede, expiry, purge, project rename and
+project removal share one store-wide lock, the directory `state/revision.lock`, with an
+`owner.json` holding its acquisition time. A waiter recovers a lock older than ten
+seconds and gives up after fifteen seconds without changing anything. Process liveness
+is not used, because sandboxed agents may live in another PID namespace. Creating an
+entry takes no lock, so a busy lock never stops an agent adding one. Ordinary reads
+never lock.
 
 **Superseded chains.** `lb show` on a superseded entry prints the successors and, if the
 live replacement is further along the chain, `Current: <id>`. Current means live at the
@@ -199,6 +200,9 @@ agents that write freely still never delete.
 Actor permissions are implemented in [`src/policy.ts`](../src/policy.ts).
 Unattended workers run without a person to check a hold or grant, so they do not place
 them. An interactive session or the owner does.
+
+Changes to existing stored entries go through `changeStore` in [`src/change.ts`](../src/change.ts).
+New entries are created in the same module without taking the lock.
 
 ## 5. Store
 

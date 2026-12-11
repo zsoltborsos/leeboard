@@ -7,10 +7,8 @@ import { type EntryAction, requirePermission } from './policy.js';
 import { resolveProject } from './projects.js';
 import { appendRevision, createEntryFile, deleteEntryFiles, findEntry, listEntries, scopeDir, withRevisionLock, writeEntry } from './store.js';
 
-// Every change to an entry goes through this module: creating it, moving it between
-// statuses, and appending dated sections to its body. Callers name the change; this
-// module decides whether it applies, whether the caller may make it, and rejects
-// credential-like text before writing atomically and logging.
+// Every change to a stored entry goes through this module. Creation is lock-free;
+// changeStore holds the lock for changes to existing entries and pairs writes with logging.
 
 export interface StoreChange {
   /** Every readable entry, read under the lock. */
