@@ -66,10 +66,13 @@ the librarian, resolves conflicts in favour of `user-stated`.
 ## Changing entries
 
 Read before you change: `lb show <id>` (ids accept a unique prefix or their four-character hash).
+Every change below except purge needs an active entry. One past its `until` shows as
+`lapsed`, refuses them (exit 5) and is later marked `expired` by Bosun; to carry it on,
+write a new entry. A written `--until` must be a date still ahead.
 
 - Fix wording, scope or kind-specific fields in place: `lb revise <id> --title "…"`
   (or `--body`, `--scope`, `--until`, `--release`, `--blocks`, `--holder`, `--to`).
-  The entry must be active; its id and attribution stay unchanged, and omitted fields
+  Its id and attribution stay unchanged, and omitted fields
   stay as they were. Kind-specific field fixes do not change the entry's kind:
   `lb revise` cannot change kind or origin; do not pass `--origin`.
 - A different entry replaces an older one, or several entries merge: write the new
