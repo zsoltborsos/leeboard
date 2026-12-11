@@ -10,6 +10,7 @@ import type { Ctx } from '../src/context.js';
 import { type Entry, isActive, KINDS, STATUSES } from '../src/entry.js';
 import { readLogSince } from '../src/log.js';
 import { addProject } from '../src/projects.js';
+import { purgeEntries } from '../src/purge.js';
 import { findEntry, initStore, listEntries, scopeDir, writeEntry } from '../src/store.js';
 import { sampleEntry, tempDir } from './helpers.js';
 
@@ -102,6 +103,29 @@ describe('Bosun expiry', () => {
     expect(expireLapsed(ctx, stale)).toEqual({ entry: refreshed, expired: false });
     expect(stale).toStrictEqual(beforeEntry);
     expect(snapshot(home)).toEqual(beforeStore);
+  });
+
+  it('skips expiry without writes when the deadline was removed after the scan', () => {
+    const { home, ctx, put } = setup();
+    const stale = put({ id: 'rule-cleared-0001', until: '2026-10-17' });
+    const refreshed = put({ id: stale.id });
+    const before = snapshot(home);
+
+    expect(expireLapsed(ctx, stale)).toStrictEqual({ entry: refreshed, expired: false });
+    expect(snapshot(home)).toEqual(before);
+  });
+
+  it('does not restore a supersedes link purged after the scan', () => {
+    const { home, ctx, put } = setup();
+    const old = put({ id: 'rule-old-0001', status: 'superseded' });
+    const stale = put({ id: 'rule-lapsed-0001', until: '2026-10-17', supersedes: [old.id] });
+    purgeEntries(ctx, { ids: [old.id] });
+
+    const result = expireLapsed(ctx, stale);
+
+    expect(result.expired).toBe(true);
+    expect(result.entry).not.toHaveProperty('supersedes');
+    expect(findEntry(home, stale.id)).toStrictEqual(result.entry);
   });
 
   it('expires lapsed entries of every kind, since none can be changed once lapsed', () => {

@@ -343,8 +343,8 @@ export function expireLapsed(
   if (!lapsed(entry)) return { entry, expired: false };
   if (options.dryRun) return { entry: apply(ctx, { ...entry }, 'expire'), expired: true };
   return changeStore(ctx, (store) => {
-    // Bosun collected this snapshot before the lock: scope, status or until may differ.
-    const current = { ...entry, ...store.find(entry.id) };
+    // Read the whole current record: fields may have been removed since the scan.
+    const current = store.find(entry.id);
     if (!lapsed(current)) return { entry: current, expired: false };
     apply(ctx, current, 'expire');
     store.save(current, 'status');
