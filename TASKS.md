@@ -5,8 +5,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-- Helmraiser `successor-module`: Successor resolution moves to `src/successor.ts`, and
-  delta and review share its annotation (architecture review, 11 Dec, candidate 2).
 - Upload `docs/brand/leeboard-social.png` as the repository's social preview
   (Settings → General; the API cannot set it).
 - Rerun the opt-in speed test on an idle machine:

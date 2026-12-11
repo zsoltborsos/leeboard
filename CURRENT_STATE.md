@@ -10,7 +10,9 @@ Leeboard 0.1.0 is feature-complete for its first public release and not yet tagg
   writing on every field a command writes. See `docs/design.md` sections 2–5.
   Changes to existing stored entries (lifecycle, revise, supersede, expiry, purge,
   project rename and remove) go through `changeStore` in `src/change.ts`: owner
-  permission, the store lock, and write-plus-log in one place.
+  permission, the store lock, and write-plus-log in one place. Successor resolution is
+  pure and lives in `src/successor.ts`, with the annotation, `→` target and JSON stripping
+  that delta and review share.
 - **CLI.** `lb` / `leeboard`: `init`, `add`, `hold`, `grant`, `handoff`, `request`,
   `release`, `ack`, `reply`, `close`, `revoke`, `supersede`, `revise`, `show`, `list`,
   `search`, `purge`, `brief`, `delta`, `check`, `review`, `usage`, `bosun`, and
