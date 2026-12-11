@@ -2,10 +2,10 @@ import type { Ctx } from '../context.js';
 import { isActive, type Kind, type Origin, type RevisionBefore, type Status } from '../entry.js';
 import { latestChanges, type LogLine, readLogSince, readReviewCursor, writeReviewCursor } from '../log.js';
 import { listEntries, readRevision } from '../store.js';
-import { createSuccessorResolver } from '../successor.js';
+import { annotateSuccessors, createSuccessorResolver, successorArrow, type SuccessorFields, withoutCurrent } from '../successor.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 
-export interface ReviewItem {
+export interface ReviewItem extends SuccessorFields {
   id: string;
   kind: Kind;
   scope: string;
@@ -16,9 +16,6 @@ export interface ReviewItem {
   origin: Origin;
   before?: RevisionBefore;
   revisionChanges?: string[];
-  supersededBy?: string[];
-  /** Rendering only; omitted from CLI JSON. */
-  current?: string | null;
 }
 
 export interface ReviewData {
@@ -87,16 +84,7 @@ export function review(ctx: Ctx, options: { peek?: boolean; details?: boolean } 
 /** CLI details and successor enrichment; brief intentionally uses lightweight review() instead. */
 export function reviewDetails(ctx: Ctx, options: { peek?: boolean } = {}): ReviewData {
   const data = review(ctx, { peek: options.peek, details: true });
-  let resolveSuccessor: ReturnType<typeof createSuccessorResolver> | undefined;
-  for (const group of [data.new, data.changed, data.closed]) {
-    for (const item of group) {
-      if (item.status !== 'superseded') continue;
-      resolveSuccessor ??= createSuccessorResolver(listEntries(ctx.home), ctx.now);
-      const { successors, current } = resolveSuccessor(item.id);
-      item.supersededBy = successors.map((next) => next.id);
-      item.current = current?.id ?? null;
-    }
-  }
+  annotateSuccessors(ctx.home, ctx.now, [...data.new, ...data.changed, ...data.closed], { listEntries, makeResolver: createSuccessorResolver });
   return data;
 }
 
@@ -105,9 +93,9 @@ export function reviewCommand(ctx: Ctx, flags: { markSeen?: boolean; json?: bool
   const data = reviewDetails(ctx, { peek: flags.markSeen !== true });
   const text = renderReview(data);
   return ok(text === '' ? '' : flags.json ? jsonLine({
-    new: data.new.map(({ current, ...item }) => item),
-    changed: data.changed.map(({ current, ...item }) => item),
-    closed: data.closed.map(({ current, ...item }) => item),
+    new: data.new.map(withoutCurrent),
+    changed: data.changed.map(withoutCurrent),
+    closed: data.closed.map(withoutCurrent),
   }) : text);
 }
 
@@ -121,7 +109,7 @@ export function renderReview(data: ReviewData): string {
     .map((group) => [
       `## ${group[0]!.toUpperCase()}${group.slice(1)}`,
       ...data[group].flatMap((item) => {
-        const target = item.status === 'superseded' ? item.current ?? item.supersededBy?.[0] : undefined;
+        const target = successorArrow(item);
         return [
           `- [${item.id}] ${item.kind} ${item.scope}: ${item.title} (${item.harness ?? 'unknown'}/${item.session?.slice(0, 8) ?? 'unknown'}, ${item.origin})${target ? ` → ${target}` : ''}`,
           ...(item.revisionChanges ?? []).map((hint) => `  ${hint}`),
