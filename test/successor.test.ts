@@ -148,6 +148,25 @@ describe('annotateSuccessors', () => {
     } finally { scan.mockRestore(); }
   });
 
+  it('reuses one index when annotating multiple superseded items', () => {
+    const home = tempDir();
+    const c = sampleEntry({ id: 'rule-c-0003', supersedes: [b.id] });
+    const readLinks = vi.fn(() => []);
+    // Resolving either item never visits this entry; only indexing reads its links.
+    const unrelated = {
+      ...sampleEntry({ id: 'rule-unrelated-0004' }),
+      get supersedes() { return readLinks(); },
+    };
+    const scan = vi.spyOn(store, 'listEntries').mockReturnValue([a, b, c, unrelated]);
+    const items = [a, b].map(({ id, status }) => ({ id, status }));
+    try {
+      annotateSuccessors(home, now, items);
+      expect(scan).toHaveBeenCalledExactlyOnceWith(home);
+      expect(readLinks).toHaveBeenCalledTimes(1);
+      expect(items).toMatchObject([{ current: c.id }, { current: c.id }]);
+    } finally { scan.mockRestore(); }
+  });
+
   it('preserves scan order when choosing between live successors', () => {
     const first = sampleEntry({ id: 'rule-first-0001', supersedes: [a.id] });
     const second = sampleEntry({ id: 'rule-second-0002', supersedes: [a.id] });
