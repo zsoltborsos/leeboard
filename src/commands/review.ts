@@ -100,8 +100,8 @@ export function reviewDetails(ctx: Ctx, options: { peek?: boolean } = {}): Revie
 }
 
 /** Own the CLI's empty-output rule, rendering and public JSON shape. */
-export function reviewCommand(ctx: Ctx, flags: { peek?: boolean; json?: boolean }): RunResult {
-  const data = reviewDetails(ctx, { peek: flags.peek });
+export function reviewCommand(ctx: Ctx, flags: { markSeen?: boolean; json?: boolean }): RunResult {
+  const data = reviewDetails(ctx, { peek: flags.markSeen !== true });
   const text = renderReview(data);
   return ok(text === '' ? '' : flags.json ? jsonLine({
     new: data.new.map(({ current, ...item }) => item),

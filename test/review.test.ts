@@ -57,18 +57,18 @@ describe('review command results', () => {
       `## Changed\n- [${changed.id}] rule global: Revised (claude-code/abcdefgh, user-stated)\n  was: Original\n\n` +
       `## Closed\n- [${old.id}] rule global: Old (claude-code/abcdefgh, user-stated) → ${current.id}\n`;
     const expected = { code: 0, stdout: json ? JSON.stringify(expectedJson) + '\n' : expectedText, stderr: '' };
-    expect(reviewCommand(B, { peek: true, json })).toEqual(expected);
-    expect(readReviewCursor(home)).toBe(cursor);
     expect(reviewCommand(B, { json })).toEqual(expected);
+    expect(readReviewCursor(home)).toBe(cursor);
+    expect(reviewCommand(B, { markSeen: true, json })).toEqual(expected);
     expect(readReviewCursor(home)).toBe(logSize(home));
     expect(reviewCommand(B, { json })).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 
   it.each([false, true])('prints nothing for an empty store, even JSON (json=%s)', (json) => {
     const { home, B } = world();
-    expect(reviewCommand(B, { peek: true, json })).toEqual({ code: 0, stdout: '', stderr: '' });
-    expect(readReviewCursor(home)).toBe(0);
     expect(reviewCommand(B, { json })).toEqual({ code: 0, stdout: '', stderr: '' });
+    expect(readReviewCursor(home)).toBe(0);
+    expect(reviewCommand(B, { markSeen: true, json })).toEqual({ code: 0, stdout: '', stderr: '' });
     expect(readReviewCursor(home)).toBe(logSize(home));
   });
 });
@@ -94,7 +94,7 @@ describe('successor-aware owner review', () => {
     });
     const expectedLine = `- [${old.id}] rule global: Old (claude-code/abcdefgh, user-stated) → ${target}`;
     expect(renderReview(data).split('\n')).toContain(expectedLine);
-    const result = await lb(home, ['review', '--peek']);
+    const result = await lb(home, ['review']);
     expect(result).toEqual({ code: 0, out: renderReview(data), err: '' });
     expect(readReviewCursor(home)).toBe(cursor);
     expect(reviewDetails(B)).toEqual(data);
@@ -149,14 +149,14 @@ describe('successor-aware owner review', () => {
     expect(renderReview(data)).toContain(`## Closed\n- [${old.id}] rule machine: Final (claude-code/abcdefgh, user-stated) → ${next.id}\n` +
       '  was: Original\n  scope: global → machine\n  was: Middle\n  body revised\n');
     const cursor = readReviewCursor(home);
-    const result = await lb(home, ['review', '--peek', '--json']);
+    const result = await lb(home, ['review', '--json']);
     expect(result.code).toBe(0);
     const parsed = JSON.parse(result.out);
     expect(parsed.closed[0]).toMatchObject({ supersededBy: [next.id], before: data.closed[0]!.before, revisionChanges: data.closed[0]!.revisionChanges });
     for (const item of [...parsed.new, ...parsed.changed, ...parsed.closed]) expect(item).not.toHaveProperty('current');
     expect(parsed.new[0]).not.toHaveProperty('supersededBy');
     expect(readReviewCursor(home)).toBe(cursor);
-    expect((await lb(home, ['review', '--json'])).out).toBe(result.out);
+    expect((await lb(home, ['review', '--mark-seen', '--json'])).out).toBe(result.out);
     expect(readReviewCursor(home)).toBe(logSize(home));
     expect((await lb(home, ['review', '--json'])).out).toBe('');
   });
@@ -173,7 +173,7 @@ describe('successor-aware owner review', () => {
     const data = reviewDetails(B, { peek: true });
     expect(data.new[0]).toMatchObject({ supersededBy: mode === 'missing' ? [] : ['rule-next-0002'], current: null });
     expect(renderReview(data)).toBe(`## New\n- [${old.id}] rule global: Orphan (claude-code/A, agent-inferred)${mode === 'missing' ? '' : ' → rule-next-0002'}\n`);
-    const result = await lb(home, ['review', '--peek', '--json']);
+    const result = await lb(home, ['review', '--json']);
     expect(JSON.parse(result.out).new[0].supersededBy).toEqual(mode === 'missing' ? [] : ['rule-next-0002']);
     expect(JSON.parse(result.out).new[0]).not.toHaveProperty('current');
   });
@@ -284,14 +284,14 @@ describe('revision review details', () => {
     expect(item.revisionChanges).toEqual(['was: Café 船']);
   });
 
-  it('includes earliest before in CLI peek JSON without acknowledging', async () => {
+  it('includes earliest before in plain CLI JSON without acknowledging', async () => {
     const { home, A, B } = world();
     const entry = createEntry(A, { kind: 'rule', title: 'Old' });
     review(B);
     const cursor = readReviewCursor(home);
     reviseEntry(A, entry.id, { title: 'Middle' });
     reviseEntry(A, entry.id, { title: 'New' });
-    const result = await lb(home, ['review', '--peek', '--json']);
+    const result = await lb(home, ['review', '--json']);
     expect(result.code).toBe(0);
     expect(JSON.parse(result.out).changed[0].before).toEqual(readRevision(home, entry.id, 0)!.before);
     expect(readReviewCursor(home)).toBe(cursor);

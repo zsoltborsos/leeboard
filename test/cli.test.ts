@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { CLI, lb, type LbResult, makeRepo, requireBuild, sampleEntry, tempDir } from './helpers.js';
 import { initStore, scopeDir, writeEntry } from '../src/store.js';
 import { EXIT, LeeboardError, usageError } from '../src/errors.js';
+import { logSize, readReviewCursor } from '../src/log.js';
 import { perfExclude } from '../vitest.config.js';
 
 const sessionA = { LEEBOARD_SESSION: 'A', LEEBOARD_HARNESS: 'claude-code' };
@@ -149,7 +150,7 @@ describe('exit codes and errors', () => {
 
   it('1 for usage mistakes: missing title, unknown command or flag, a hold without --release', async () => {
     const home = tempDir('lb-home-');
-    for (const args of [['add', 'rule'], ['frobnicate'], ['list', '--nonsense'], ['hold', '--title', 'x'], []]) {
+    for (const args of [['add', 'rule'], ['frobnicate'], ['list', '--nonsense'], ['list', '--mark-seen'], ['hold', '--title', 'x'], []]) {
       const result = await lb(home, args);
       expect(result.code, args.join(' ')).toBe(1);
       expect(result.err).toMatch(/^lb: /);
@@ -169,7 +170,7 @@ describe('exit codes and errors', () => {
     expect(result.out).toContain('lb usage');
     expect(result.out).toContain('--since');
     expect(result.out).toContain('lb bosun [--quick] [--dry-run] [--json]');
-    expect(result.out).toContain('lb review [--peek] [--json]');
+    expect(result.out).toMatch(/lb review \[--mark-seen\] \[--json\] +owner digest; --mark-seen marks it seen\n/);
     expect(result.out).toContain('  lb ack <id> [--note <text>]\n');
     expect(result.out).toContain('  lb close <id> [--note <text>]\n');
     expect(result.out).toContain(
@@ -522,21 +523,27 @@ describe.each(['helmraiser'])('%s permission guards through the CLI', (harness) 
 });
 
 describe('lb review', () => {
-  it('shows text and matching JSON with --peek, acknowledges by default, then prints nothing', async () => {
+  it.each([false, true])('shows the same digest until --mark-seen (json=%s), then prints nothing', async (json) => {
     const home = tempDir('lb-home-');
     const actor = { LEEBOARD_HARNESS: 'claude-code', LEEBOARD_SESSION: 'abcdefgh-12345678' };
     const id = idOf(await lb(home, ['add', 'rule', '--title', 'New rule', '--origin', 'user-stated'], { env: actor }));
-    const peek = await lb(home, ['review', '--peek']);
-    expect(peek).toEqual({ code: 0, out: `## New\n- [${id}] rule global: New rule (claude-code/abcdefgh, user-stated)\n`, err: '' });
-    expect(existsSync(join(home, 'state', 'review.json'))).toBe(false);
-    const jsonPeek = await lb(home, ['review', '--peek', '--json']);
-    expect(jsonPeek.code).toBe(0);
-    expect(JSON.parse(jsonPeek.out)).toEqual({ new: [{
+    const cursorPath = join(home, 'state', 'review.json');
+    const text = await lb(home, ['review']);
+    expect(text).toEqual({ code: 0, out: `## New\n- [${id}] rule global: New rule (claude-code/abcdefgh, user-stated)\n`, err: '' });
+    expect(existsSync(cursorPath)).toBe(false);
+    const jsonResult = await lb(home, ['review', '--json']);
+    expect(jsonResult.code).toBe(0);
+    expect(JSON.parse(jsonResult.out)).toEqual({ new: [{
       id, kind: 'rule', scope: 'global', title: 'New rule', status: 'active',
       harness: 'claude-code', session: 'abcdefgh-12345678', origin: 'user-stated',
     }], changed: [], closed: [] });
-    expect(existsSync(join(home, 'state', 'review.json'))).toBe(false);
-    expect(await lb(home, ['review', '--json'])).toEqual(jsonPeek);
+    expect(existsSync(cursorPath)).toBe(false);
+    expect(await lb(home, ['review'])).toEqual(text);
+    expect(await lb(home, ['review', '--json'])).toEqual(jsonResult);
+    expect(existsSync(cursorPath)).toBe(false);
+    const markSeen = await lb(home, json ? ['review', '--mark-seen', '--json'] : ['review', '--mark-seen']);
+    expect(markSeen).toEqual(json ? jsonResult : text);
+    expect(readReviewCursor(home)).toBe(logSize(home));
     expect(await lb(home, ['review'])).toEqual({ code: 0, out: '', err: '' });
     expect(await lb(home, ['review', '--json'])).toEqual({ code: 0, out: '', err: '' });
   });
@@ -545,18 +552,18 @@ describe('lb review', () => {
     const home = tempDir('lb-home-');
     const request = idOf(await lb(home, ['request', '--title', 'Review this', '--to', 'any'], { env: sessionA }));
     const hold = idOf(await lb(home, ['hold', '--title', 'Freeze', '--release', 'told'], { env: sessionA }));
-    expect((await lb(home, ['review'])).code).toBe(0);
+    expect((await lb(home, ['review', '--mark-seen'])).code).toBe(0);
     expect((await lb(home, ['brief'], { env: sessionB })).code).toBe(0);
     expect((await lb(home, ['reply', request, '--body', 'Updated'], { env: sessionA })).code).toBe(0);
     expect((await lb(home, ['release', hold], { env: sessionA })).code).toBe(0);
     const rule = idOf(await lb(home, ['add', 'rule', '--title', 'New elsewhere', '--scope', 'project:other'], { env: sessionA }));
     const brief = await lb(home, ['brief'], { env: sessionB });
     expect(brief.out).toMatch(/Owner review: 1 new, 1 changed, 1 closed since the last review — run `lb review`\n$/);
-    const data = JSON.parse((await lb(home, ['review', '--peek', '--json'])).out);
+    const data = JSON.parse((await lb(home, ['review', '--json'])).out);
     expect(data.new.map((item: any) => item.id)).toEqual([rule]);
     expect(data.changed.map((item: any) => item.id)).toEqual([request]);
     expect(data.closed.map((item: any) => item.id)).toEqual([hold]);
-    const text = await lb(home, ['review']);
+    const text = await lb(home, ['review', '--mark-seen']);
     expect(text.code).toBe(0);
     expect(text.out.match(/^## .+$/gm)).toEqual(['## New', '## Changed', '## Closed']);
     expect((await lb(home, ['brief'], { env: sessionB })).out).not.toContain('Owner review:');
@@ -565,9 +572,10 @@ describe('lb review', () => {
 
   it('prints nothing for an empty store, in text and JSON', async () => {
     const home = tempDir('lb-home-');
-    expect(await lb(home, ['review', '--peek'])).toEqual({ code: 0, out: '', err: '' });
+    expect(await lb(home, ['review'])).toEqual({ code: 0, out: '', err: '' });
     expect(existsSync(join(home, 'state'))).toBe(false);
     expect(await lb(home, ['review', '--json'])).toEqual({ code: 0, out: '', err: '' });
+    expect(existsSync(join(home, 'state'))).toBe(false);
   });
 });
 

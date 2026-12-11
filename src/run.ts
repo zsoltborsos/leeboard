@@ -22,7 +22,7 @@ const USAGE = `Usage: lb <command> [options]
   lb --version, -v                        print the installed package version
   lb brief [--cwd <dir>]                  session-start orientation
   lb delta [--cwd <dir>]                  changes since this session last looked
-  lb review [--peek] [--json]             owner digest; marks it seen unless --peek
+  lb review [--mark-seen] [--json]        owner digest; --mark-seen marks it seen
   lb check --blocks <tag> [--cwd <dir>]   exit 3 if an active hold blocks the tag
   lb usage [--since <ISO date>] [--json]  observed brief/check usage
   lb bosun [--quick] [--dry-run] [--json]
@@ -68,7 +68,7 @@ Exit codes: 0 success, 1 usage, 2 credential rejection, 3 check blocked, 4 unkno
 
 const OPTIONS = {
   json: { type: 'boolean' },
-  peek: { type: 'boolean' },
+  'mark-seen': { type: 'boolean' },
   help: { type: 'boolean' },
   version: { type: 'boolean', short: 'v' },
   quick: { type: 'boolean' },
@@ -116,6 +116,7 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, cwd: string): 
 
 async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<RunResult> {
   const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+  if (values['mark-seen'] !== undefined && positionals[0] !== 'review') throw usageError("--mark-seen applies only to 'lb review'");
   if (values.help) return ok(USAGE);
   if (values.version) {
     const { version } = JSON.parse(
@@ -181,7 +182,7 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
     case 'delta':
       return deltaCommand(ctx(), { json: values.json });
     case 'review':
-      return reviewCommand(ctx(), { peek: values.peek, json: values.json });
+      return reviewCommand(ctx(), { markSeen: values['mark-seen'], json: values.json });
     case 'check':
       return checkCommand(ctx(), { tag: values.blocks ?? '', json: values.json });
     case 'usage':
