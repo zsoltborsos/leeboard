@@ -26,8 +26,8 @@ something is a defect, leave it and list it under "Left alone with doubt".
   block. Read nothing else.
 - Never edit, create or delete files in the store directory directly. Never run git.
   Never touch anything outside the store and the memory root. No network.
-- Do not run `lb review` (it marks the owner's digest as seen), `lb brief`, `lb delta` or
-  `lb bosun`.
+- Do not run `lb review` (`lb review --mark-seen` marks the owner's digest as seen),
+  `lb brief`, `lb delta` or `lb bosun`.
 - Never copy a secret into an entry. Text that looks like a credential is refused
   (exit 2); point to where a secret lives instead.
 - If an `lb` command fails, read its message, fix the command or give up on that change,
