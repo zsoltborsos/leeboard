@@ -1,4 +1,5 @@
 import { displayStatus, type DisplayStatus, type Entry, isActive, type Status } from './entry.js';
+import { listEntries } from './store.js';
 
 export interface SuccessorResolution {
   successors: Entry[];
@@ -57,12 +58,11 @@ export function annotateSuccessors(
   home: string,
   now: Date,
   items: Iterable<{ id: string; status: Status } & SuccessorFields>,
-  deps: { listEntries: (home: string) => readonly Entry[]; makeResolver: typeof createSuccessorResolver },
 ): void {
   let resolveSuccessor: ReturnType<typeof createSuccessorResolver> | undefined;
   for (const item of items) {
     if (item.status !== 'superseded') continue;
-    resolveSuccessor ??= deps.makeResolver(deps.listEntries(home), now);
+    resolveSuccessor ??= createSuccessorResolver(listEntries(home), now);
     const { successors, current } = resolveSuccessor(item.id);
     item.supersededBy = successors.map((next) => next.id);
     item.current = current?.id ?? null;

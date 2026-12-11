@@ -3,8 +3,7 @@ import type { Kind, Status } from '../entry.js';
 import { describeHold } from '../format.js';
 import { latestChanges, logSize, readCursor, readLogSince, writeCursor } from '../log.js';
 import { addressedToMe, viewFor } from '../scope.js';
-import { listEntries } from '../store.js';
-import { annotateSuccessors, createSuccessorResolver, successorArrow, type SuccessorFields, withoutCurrent } from '../successor.js';
+import { annotateSuccessors, successorArrow, type SuccessorFields, withoutCurrent } from '../successor.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 
 export interface DeltaItem extends SuccessorFields {
@@ -54,7 +53,7 @@ export function delta(ctx: Ctx): DeltaItem[] {
     if (entry.to !== undefined) item.to = entry.to;
     items.push(item);
   }
-  annotateSuccessors(ctx.home, ctx.now, items, { listEntries, makeResolver: createSuccessorResolver });
+  annotateSuccessors(ctx.home, ctx.now, items);
   return items;
 }
 

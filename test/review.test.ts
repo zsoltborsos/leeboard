@@ -8,9 +8,9 @@ import { renderReview, renderReviewDigest, review, reviewCommand, reviewCounts, 
 import type { Ctx } from '../src/context.js';
 import { type Status } from '../src/entry.js';
 import { appendLog, logChange, logSize, readCursor, readReviewCursor, writeReviewCursor } from '../src/log.js';
+import { isInboxId } from '../src/scope.js';
 import { readRevision, scopeDir, writeEntry } from '../src/store.js';
 import * as store from '../src/store.js';
-import * as successor from '../src/successor.js';
 import { lb, sampleEntry, tempDir } from './helpers.js';
 
 function world() {
@@ -179,41 +179,43 @@ describe('successor-aware owner review', () => {
     expect(JSON.parse(result.out).new[0]).not.toHaveProperty('current');
   });
 
-  it('keeps lightweight review and brief free of successor indexing, then indexes CLI items once', () => {
+  it('keeps lightweight review and brief free of successor scans, then scans once for CLI items', () => {
     const { home, A, B } = world();
     const first = createEntry(A, { kind: 'rule', title: 'First' });
     const second = createEntry(A, { kind: 'rule', title: 'Second' });
     const next = createEntry(A, { kind: 'rule', title: 'Merged' });
     supersedeEntry(A, first.id, next.id);
     supersedeEntry(A, second.id, next.id);
-    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
     const scan = vi.spyOn(store, 'listEntries');
     try {
       expect(reviewCounts(review(B, { peek: true }))).toEqual({ new: 3, changed: 0, closed: 0 });
+      expect(scan).not.toHaveBeenCalled();
       brief(B);
-      expect(resolve).not.toHaveBeenCalled();
+      expect(scan).toHaveBeenCalledExactlyOnceWith(home, undefined, isInboxId);
       expect(readReviewCursor(home)).toBe(0);
       scan.mockClear();
       const data = reviewDetails(B, { peek: true });
       expect(data.new.filter((item) => item.supersededBy)).toHaveLength(2);
-      expect(resolve).toHaveBeenCalledTimes(1);
-      expect(resolve).toHaveBeenCalledWith(expect.any(Array), B.now);
+      for (const { id } of [first, second]) {
+        expect(data.new.find((item) => item.id === id)).toMatchObject({ supersededBy: [next.id], current: next.id });
+      }
+      expect(data.new.find((item) => item.id === next.id)).not.toHaveProperty('current');
       expect(scan).toHaveBeenCalledExactlyOnceWith(home);
-    } finally { resolve.mockRestore(); scan.mockRestore(); }
+    } finally { scan.mockRestore(); }
   });
 
-  it('leaves ordinary review output, counts and metadata unchanged without indexing', () => {
+  it('leaves ordinary review output, counts and metadata unchanged without a successor scan', () => {
     const { A, B } = world();
     createEntry(A, { kind: 'rule', title: 'Ordinary' });
     const light = review(B, { peek: true });
-    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
+    const scan = vi.spyOn(store, 'listEntries');
     try {
       const full = reviewDetails(B, { peek: true });
       expect(full).toEqual(light);
       expect(renderReview(full)).toBe(renderReview(light));
       expect(reviewCounts(full)).toEqual({ new: 1, changed: 0, closed: 0 });
-      expect(resolve).not.toHaveBeenCalled();
-    } finally { resolve.mockRestore(); }
+      expect(scan).not.toHaveBeenCalled();
+    } finally { scan.mockRestore(); }
   });
 });
 

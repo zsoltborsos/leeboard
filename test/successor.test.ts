@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { listEntries, writeEntry } from '../src/store.js';
+import { writeEntry } from '../src/store.js';
+import * as store from '../src/store.js';
 import { annotateSuccessors, createSuccessorResolver, successorArrow, withoutCurrent } from '../src/successor.js';
 import { sampleEntry, tempDir } from './helpers.js';
 
@@ -115,51 +116,49 @@ describe('annotateSuccessors', () => {
   const a = sampleEntry({ id: 'rule-a-0001', status: 'superseded' });
   const b = sampleEntry({ id: 'rule-b-0002', status: 'superseded', supersedes: [a.id] });
 
-  it('does not list entries or build a resolver for ordinary items', () => {
+  it('does not list entries or set successor fields for ordinary items in a missing store', () => {
     const home = join(tempDir(), 'missing');
     const items = [{ id: 'rule-live-0001', status: 'active' }, { id: 'rule-done-0002', status: 'done' }] as const;
     const before = structuredClone(items);
-    const scan = vi.fn(listEntries);
-    const makeResolver = vi.fn(createSuccessorResolver);
-    annotateSuccessors(home, now, items, { listEntries: scan, makeResolver });
-    expect(scan).not.toHaveBeenCalled();
-    expect(makeResolver).not.toHaveBeenCalled();
-    expect(items).toStrictEqual(before);
+    const scan = vi.spyOn(store, 'listEntries');
+    try {
+      expect(() => annotateSuccessors(home, now, items)).not.toThrow();
+      expect(scan).not.toHaveBeenCalled();
+      expect(items).toStrictEqual(before);
+    } finally { scan.mockRestore(); }
   });
 
   it.each([
     ['live', '2026-10-18', 'rule-c-0003'],
     ['lapsed', '2026-10-16', null],
-  ])('lists and indexes once for a chain with a %s endpoint', (_state, until, current) => {
+  ])('lists the store once for a chain with a %s endpoint', (_state, until, current) => {
     const home = tempDir();
     const c = sampleEntry({ id: 'rule-c-0003', supersedes: [b.id], until });
     for (const entry of [a, b, c]) writeEntry(home, entry);
     const items = [a, b, c].map(({ id, status }) => ({ id, status }));
-    const scan = vi.fn(listEntries);
-    const makeResolver = vi.fn(createSuccessorResolver);
-    annotateSuccessors(home, now, items, { listEntries: scan, makeResolver });
-    expect(scan).toHaveBeenCalledExactlyOnceWith(home);
-    expect(makeResolver).toHaveBeenCalledTimes(1);
-    expect(makeResolver.mock.calls[0]![0]).toBe(scan.mock.results[0]!.value);
-    expect(makeResolver.mock.calls[0]![1]).toBe(now);
-    expect(items).toStrictEqual([
-      { id: a.id, status: 'superseded', supersededBy: [b.id], current },
-      { id: b.id, status: 'superseded', supersededBy: [c.id], current },
-      { id: c.id, status: 'active' },
-    ]);
+    const scan = vi.spyOn(store, 'listEntries');
+    try {
+      annotateSuccessors(home, now, items);
+      expect(scan).toHaveBeenCalledExactlyOnceWith(home);
+      expect(items).toStrictEqual([
+        { id: a.id, status: 'superseded', supersededBy: [b.id], current },
+        { id: b.id, status: 'superseded', supersededBy: [c.id], current },
+        { id: c.id, status: 'active' },
+      ]);
+    } finally { scan.mockRestore(); }
   });
 
   it('preserves scan order when choosing between live successors', () => {
     const first = sampleEntry({ id: 'rule-first-0001', supersedes: [a.id] });
     const second = sampleEntry({ id: 'rule-second-0002', supersedes: [a.id] });
     const items = [{ id: a.id, status: a.status }];
-    annotateSuccessors(tempDir(), now, items, {
-      listEntries: () => [a, second, first],
-      makeResolver: createSuccessorResolver,
-    });
-    expect(items).toStrictEqual([
-      { id: a.id, status: 'superseded', supersededBy: [second.id, first.id], current: second.id },
-    ]);
+    const scan = vi.spyOn(store, 'listEntries').mockReturnValue([a, second, first]);
+    try {
+      annotateSuccessors(tempDir(), now, items);
+      expect(items).toStrictEqual([
+        { id: a.id, status: 'superseded', supersededBy: [second.id, first.id], current: second.id },
+      ]);
+    } finally { scan.mockRestore(); }
   });
 
   it('annotates direct successors in a cycle without naming a current entry', () => {
@@ -167,7 +166,7 @@ describe('annotateSuccessors', () => {
     writeEntry(home, { ...a, supersedes: [b.id] });
     writeEntry(home, b);
     const items = [a, b].map(({ id, status }) => ({ id, status }));
-    annotateSuccessors(home, now, items, { listEntries, makeResolver: createSuccessorResolver });
+    annotateSuccessors(home, now, items);
     expect(items).toStrictEqual([
       { id: a.id, status: 'superseded', supersededBy: [b.id], current: null },
       { id: b.id, status: 'superseded', supersededBy: [a.id], current: null },

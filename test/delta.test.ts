@@ -8,7 +8,6 @@ import type { Ctx } from '../src/context.js';
 import { logChange, logSize, readCursor, writeCursor } from '../src/log.js';
 import { addProject } from '../src/projects.js';
 import * as store from '../src/store.js';
-import * as successor from '../src/successor.js';
 import { lb, makeRepo, tempDir } from './helpers.js';
 
 /** One store with project alpha; sessions are different identities sharing it. */
@@ -51,20 +50,20 @@ describe('delta command results', () => {
     expect(deltaCommand(B, { json })).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 
-  it.each([false, true])('indexes only once when command delivery needs successors (json=%s)', (json) => {
+  it.each([false, true])('scans only once when command delivery needs successors (json=%s)', (json) => {
     const { home, A, B } = world();
     const scan = vi.spyOn(store, 'listEntries');
-    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
     try {
       expect(deltaCommand(B, { json })).toEqual({ code: 0, stdout: '', stderr: '' });
       expect(readCursor(home, 'B')).toBe(logSize(home));
+      expect(scan).not.toHaveBeenCalled();
       expect(deltaCommand(B, { json })).toEqual({ code: 0, stdout: '', stderr: '' });
+      expect(scan).not.toHaveBeenCalled();
       const ordinary = createEntry(A, { kind: 'rule', title: 'Ordinary' });
       expect(deltaCommand(B, { json })).toEqual({ code: 0, stdout: json ? JSON.stringify([{
         id: ordinary.id, kind: 'rule', scope: 'project:alpha', event: 'created', status: 'active', title: 'Ordinary',
       }]) + '\n' : `- [${ordinary.id}] rule created: Ordinary\n`, stderr: '' });
       expect(scan).not.toHaveBeenCalled();
-      expect(resolve).not.toHaveBeenCalled();
       const first = createEntry(A, { kind: 'rule', title: 'First' });
       const second = createEntry(A, { kind: 'rule', title: 'Second' });
       const next = createEntry(A, { kind: 'rule', title: 'Merged', scope: 'project:beta' });
@@ -77,8 +76,9 @@ describe('delta command results', () => {
       expect(deltaCommand(B, { json })).toEqual({ code: 0, stdout: json ? JSON.stringify(expected) + '\n' :
         [first, second].map((entry) => `- [${entry.id}] rule superseded: ${entry.title} → ${next.id}\n`).join(''), stderr: '' });
       expect(scan).toHaveBeenCalledExactlyOnceWith(home);
-      expect(resolve).toHaveBeenCalledExactlyOnceWith(expect.any(Array), B.now);
-    } finally { scan.mockRestore(); resolve.mockRestore(); }
+      expect(deltaCommand(B, { json })).toEqual({ code: 0, stdout: '', stderr: '' });
+      expect(scan).toHaveBeenCalledExactlyOnceWith(home);
+    } finally { scan.mockRestore(); }
   });
 
   it.each([false, true])('keeps anonymous delivery empty without creating state (json=%s)', (json) => {
@@ -181,31 +181,35 @@ describe('successor-aware delta', () => {
     expect(JSON.parse(result.out)[0]).not.toHaveProperty('current');
   });
 
-  it('indexes once for several included superseded items and not for ordinary, excluded or empty deltas', () => {
+  it('scans once for several included superseded items and not for ordinary, excluded or empty deltas', () => {
     const { home, A, B } = world();
     brief(B);
     const scan = vi.spyOn(store, 'listEntries');
-    const resolve = vi.spyOn(successor, 'createSuccessorResolver');
     try {
       expect(delta(B)).toEqual([]);
-      createEntry(A, { kind: 'rule', title: 'Ordinary' });
-      delta(B);
+      expect(scan).not.toHaveBeenCalled();
+      const ordinary = createEntry(A, { kind: 'rule', title: 'Ordinary' });
+      expect(delta(B)).toStrictEqual([{
+        id: ordinary.id, kind: 'rule', scope: 'project:alpha', event: 'created', status: 'active', title: 'Ordinary',
+      }]);
+      expect(scan).not.toHaveBeenCalled();
       const excluded = createEntry(A, { kind: 'rule', title: 'Hidden', scope: 'project:beta' });
       const hiddenNext = createEntry(A, { kind: 'rule', title: 'Hidden replacement', scope: 'project:beta' });
       supersedeEntry(A, excluded.id, hiddenNext.id);
       expect(delta(B)).toEqual([]);
       expect(scan).not.toHaveBeenCalled();
-      expect(resolve).not.toHaveBeenCalled();
       const first = createEntry(A, { kind: 'rule', title: 'First' });
       const second = createEntry(A, { kind: 'rule', title: 'Second' });
       const next = createEntry(A, { kind: 'rule', title: 'Merged', scope: 'project:beta' });
       supersedeEntry(A, first.id, next.id);
       supersedeEntry(A, second.id, next.id);
-      expect(delta(B)).toHaveLength(2);
+      const items = delta(B);
+      expect(items).toHaveLength(2);
+      expect(items).toMatchObject([first, second].map(({ id }) => ({
+        id, supersededBy: [next.id], current: next.id,
+      })));
       expect(scan).toHaveBeenCalledExactlyOnceWith(home);
-      expect(resolve).toHaveBeenCalledTimes(1);
-      expect(resolve).toHaveBeenCalledWith(expect.any(Array), B.now);
-    } finally { scan.mockRestore(); resolve.mockRestore(); }
+    } finally { scan.mockRestore(); }
   });
 });
 

@@ -1,8 +1,8 @@
 import type { Ctx } from '../context.js';
 import { isActive, type Kind, type Origin, type RevisionBefore, type Status } from '../entry.js';
 import { latestChanges, type LogLine, readLogSince, readReviewCursor, writeReviewCursor } from '../log.js';
-import { listEntries, readRevision } from '../store.js';
-import { annotateSuccessors, createSuccessorResolver, successorArrow, type SuccessorFields, withoutCurrent } from '../successor.js';
+import { readRevision } from '../store.js';
+import { annotateSuccessors, successorArrow, type SuccessorFields, withoutCurrent } from '../successor.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 
 export interface ReviewItem extends SuccessorFields {
@@ -84,7 +84,7 @@ export function review(ctx: Ctx, options: { peek?: boolean; details?: boolean } 
 /** CLI details and successor enrichment; brief intentionally uses lightweight review() instead. */
 export function reviewDetails(ctx: Ctx, options: { peek?: boolean } = {}): ReviewData {
   const data = review(ctx, { peek: options.peek, details: true });
-  annotateSuccessors(ctx.home, ctx.now, [...data.new, ...data.changed, ...data.closed], { listEntries, makeResolver: createSuccessorResolver });
+  annotateSuccessors(ctx.home, ctx.now, [...data.new, ...data.changed, ...data.closed]);
   return data;
 }
 
