@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { createSuccessorResolver } from '../src/successor.js';
-import { sampleEntry } from './helpers.js';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { listEntries, writeEntry } from '../src/store.js';
+import { annotateSuccessors, createSuccessorResolver, successorArrow, withoutCurrent } from '../src/successor.js';
+import { sampleEntry, tempDir } from './helpers.js';
 
 describe('successor resolver', () => {
   const now = new Date('2026-10-17T12:00:00Z');
@@ -106,4 +108,75 @@ describe('successor resolver', () => {
     const valid = { ...c, supersedes: [a.id] };
     expect(createSuccessorResolver([cyclicA, b, valid], now)(a.id)).toEqual({ successors: [b, valid], current: valid, chainEnd: { id: valid.id, status: 'active' } });
   });
+});
+
+describe('annotateSuccessors', () => {
+  const now = new Date('2026-10-17T12:00:00Z');
+  const a = sampleEntry({ id: 'rule-a-0001', status: 'superseded' });
+  const b = sampleEntry({ id: 'rule-b-0002', status: 'superseded', supersedes: [a.id] });
+
+  it('does not list entries or build a resolver for ordinary items', () => {
+    const home = join(tempDir(), 'missing');
+    const items = [{ id: 'rule-live-0001', status: 'active' }, { id: 'rule-done-0002', status: 'done' }] as const;
+    const before = structuredClone(items);
+    const scan = vi.fn(listEntries);
+    const makeResolver = vi.fn(createSuccessorResolver);
+    annotateSuccessors(home, now, items, { listEntries: scan, makeResolver });
+    expect(scan).not.toHaveBeenCalled();
+    expect(makeResolver).not.toHaveBeenCalled();
+    expect(items).toStrictEqual(before);
+  });
+
+  it.each([
+    ['live', '2026-10-18', 'rule-c-0003'],
+    ['lapsed', '2026-10-16', null],
+  ])('lists and indexes once for a chain with a %s endpoint', (_state, until, current) => {
+    const home = tempDir();
+    const c = sampleEntry({ id: 'rule-c-0003', supersedes: [b.id], until });
+    for (const entry of [a, b, c]) writeEntry(home, entry);
+    const items = [a, b, c].map(({ id, status }) => ({ id, status }));
+    const scan = vi.fn(listEntries);
+    const makeResolver = vi.fn(createSuccessorResolver);
+    annotateSuccessors(home, now, items, { listEntries: scan, makeResolver });
+    expect(scan).toHaveBeenCalledExactlyOnceWith(home);
+    expect(makeResolver).toHaveBeenCalledExactlyOnceWith([a, b, c], now);
+    expect(items).toStrictEqual([
+      { id: a.id, status: 'superseded', supersededBy: [b.id], current },
+      { id: b.id, status: 'superseded', supersededBy: [c.id], current },
+      { id: c.id, status: 'active' },
+    ]);
+  });
+
+  it('annotates direct successors in a cycle without naming a current entry', () => {
+    const home = tempDir();
+    writeEntry(home, { ...a, supersedes: [b.id] });
+    writeEntry(home, b);
+    const items = [a, b].map(({ id, status }) => ({ id, status }));
+    annotateSuccessors(home, now, items, { listEntries, makeResolver: createSuccessorResolver });
+    expect(items).toStrictEqual([
+      { id: a.id, status: 'superseded', supersededBy: [b.id], current: null },
+      { id: b.id, status: 'superseded', supersededBy: [a.id], current: null },
+    ]);
+  });
+});
+
+describe('successorArrow', () => {
+  const superseded = { status: 'superseded' as const, supersededBy: ['first', 'second'] };
+
+  it('prefers the current entry, then falls back to the first direct successor', () => {
+    expect(successorArrow({ ...superseded, current: 'current' })).toBe('current');
+    expect(successorArrow({ ...superseded, current: null })).toBe('first');
+    expect(successorArrow(superseded)).toBe('first');
+  });
+
+  it('returns no target for missing successors or non-superseded items', () => {
+    expect(successorArrow({ status: 'superseded', supersededBy: [], current: null })).toBeUndefined();
+    expect(successorArrow({ ...superseded, status: 'active', current: 'current' })).toBeUndefined();
+  });
+});
+
+it('withoutCurrent omits only the rendering field without mutating the input', () => {
+  const item = { id: 'old', supersededBy: ['next'], current: 'current' };
+  expect(withoutCurrent(item)).toStrictEqual({ id: 'old', supersededBy: ['next'] });
+  expect(item.current).toBe('current');
 });

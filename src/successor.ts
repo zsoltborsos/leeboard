@@ -1,4 +1,4 @@
-import { displayStatus, type DisplayStatus, type Entry, isActive } from './entry.js';
+import { displayStatus, type DisplayStatus, type Entry, isActive, type Status } from './entry.js';
 
 export interface SuccessorResolution {
   successors: Entry[];
@@ -43,4 +43,38 @@ export function createSuccessorResolver(entries: readonly Entry[], now: Date): (
       chainEnd: end && (end.status !== 'superseded' || direct.length > 0) ? { id: end.id, status: displayStatus(end, now) } : null,
     };
   };
+}
+
+/** The successor fields delta and review attach to a superseded item. */
+export interface SuccessorFields {
+  supersededBy?: string[];
+  /** Rendering only; never in JSON. */
+  current?: string | null;
+}
+
+/** Fill successor fields on superseded items, listing the store only if one needs them. */
+export function annotateSuccessors(
+  home: string,
+  now: Date,
+  items: Iterable<{ id: string; status: Status } & SuccessorFields>,
+  deps: { listEntries: (home: string) => readonly Entry[]; makeResolver: typeof createSuccessorResolver },
+): void {
+  let resolveSuccessor: ReturnType<typeof createSuccessorResolver> | undefined;
+  for (const item of items) {
+    if (item.status !== 'superseded') continue;
+    resolveSuccessor ??= deps.makeResolver(deps.listEntries(home), now);
+    const { successors, current } = resolveSuccessor(item.id);
+    item.supersededBy = successors.map((next) => next.id);
+    item.current = current?.id ?? null;
+  }
+}
+
+/** The id a rendered line points to with `→`, or undefined. */
+export function successorArrow(item: { status: Status } & SuccessorFields): string | undefined {
+  return item.status === 'superseded' ? item.current ?? item.supersededBy?.[0] : undefined;
+}
+
+/** The item without its rendering-only field, for JSON. */
+export function withoutCurrent<T extends SuccessorFields>({ current, ...item }: T): Omit<T, 'current'> {
+  return item;
 }
