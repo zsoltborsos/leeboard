@@ -243,8 +243,8 @@ export function createEntry(ctx: Ctx, input: NewEntry): Entry {
 export function reviseEntry(ctx: Ctx, idPrefix: string, input: RevisionInput): Entry {
   checkFieldCredentials(input);
   if (!Object.values(input).some((value) => value !== undefined)) throw usage('revise needs at least one mutable field');
-  return withRevisionLock(ctx.home, () => {
-    const entry = findEntry(ctx.home, idPrefix);
+  return changeStore(ctx, (store) => {
+    const entry = store.find(idPrefix);
     requirePermission(ctx.identity, { action: 'revise', entry });
     requireApplies(entry, 'revise', ctx.now);
     const candidate: Entry = { ...entry, ...normalizeFields(input) };
@@ -265,7 +265,7 @@ export function reviseEntry(ctx: Ctx, idPrefix: string, input: RevisionInput): E
       ts: stamp, harness: ctx.identity.harness, session: ctx.identity.session, before,
     });
     candidate.updated = stamp;
-    save(ctx, candidate, 'revised', entry.scope, { offset, fields });
+    store.save(candidate, 'revised', { previousScope: entry.scope, revision: { offset, fields } });
     return candidate;
   });
 }
