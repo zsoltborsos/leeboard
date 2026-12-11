@@ -174,7 +174,7 @@ function append(body: string, addition: string): string {
  * `harness/session`; expiry, which no session asked for, signs it with the harness only),
  * then save. A dry run stops before the write.
  */
-function apply(ctx: Ctx, entry: Entry, action: Exclude<Action, 'create'>, text = '', dryRun = false): Entry {
+function apply(ctx: Ctx, store: StoreChange | null, entry: Entry, action: Exclude<Action, 'create'>, text = ''): Entry {
   const { to, section: heading } = CHANGES[action];
   if (to) entry.status = to;
   const harness = ctx.identity.harness ?? 'unknown';
@@ -183,14 +183,8 @@ function apply(ctx: Ctx, entry: Entry, action: Exclude<Action, 'create'>, text =
     entry.body = append(entry.body, section(heading, timestamp(ctx.now), who, text));
   }
   entry.updated = timestamp(ctx.now);
-  if (!dryRun) save(ctx, entry, to ? 'status' : 'updated');
+  store?.save(entry, to ? 'status' : 'updated');
   return entry;
-}
-
-/** Atomic write, then the log line. */
-function save(ctx: Ctx, entry: Entry, event: LogEvent, previousScope?: string, revision?: LogLine['revision']): void {
-  writeEntry(ctx.home, entry, previousScope);
-  logChange(ctx, entry, event, revision);
 }
 
 /** Validate, reject credentials, then write the entry atomically and log it. */
@@ -277,11 +271,11 @@ function defaultScope(ctx: Ctx): string {
 
 /** Lifecycle lookup through persistence shares the revision gate, including scope moves. */
 function transition(ctx: Ctx, idPrefix: string, action: 'release' | 'ack' | 'close' | 'reply' | 'revoke', text?: string): Entry {
-  return withRevisionLock(ctx.home, () => {
-    const entry = findEntry(ctx.home, idPrefix);
+  return changeStore(ctx, (store) => {
+    const entry = store.find(idPrefix);
     requirePermission(ctx.identity, { action, entry });
     requireApplies(entry, action, ctx.now);
-    return apply(ctx, entry, action, text);
+    return apply(ctx, store, entry, action, text);
   });
 }
 
@@ -319,18 +313,18 @@ export function revokeEntry(ctx: Ctx, idPrefix: string, reason: string): Entry {
 
 /** Old entry -> superseded; the replacement gains `supersedes: [old]`. Returns the replacement. */
 export function supersedeEntry(ctx: Ctx, oldIdPrefix: string, newIdPrefix: string): Entry {
-  return withRevisionLock(ctx.home, () => {
-    const old = findEntry(ctx.home, oldIdPrefix);
+  return changeStore(ctx, (store) => {
+    const old = store.find(oldIdPrefix);
     requirePermission(ctx.identity, { action: 'supersede', entry: old });
-    const replacement = findEntry(ctx.home, newIdPrefix);
+    const replacement = store.find(newIdPrefix);
     if (old.id === replacement.id) {
       throw new LeeboardError(`cannot supersede ${old.id} by itself`, EXIT.BAD_TRANSITION);
     }
     requireApplies(old, 'supersede', ctx.now);
     replacement.supersedes = [...new Set([...(replacement.supersedes ?? []), old.id])];
     replacement.updated = timestamp(ctx.now);
-    save(ctx, replacement, 'updated');
-    apply(ctx, old, 'supersede');
+    store.save(replacement, 'updated');
+    apply(ctx, store, old, 'supersede');
     return replacement;
   });
 }
@@ -344,14 +338,14 @@ export function expireLapsed(ctx: Ctx, entry: Entry, options: { dryRun?: boolean
   const lapsed = (candidate: Entry) => candidate.status === 'active' && !isActive(candidate, ctx.now);
   if (!lapsed(entry)) return false;
   if (options.dryRun) {
-    apply(ctx, entry, 'expire', '', true);
+    apply(ctx, null, entry, 'expire');
     return true;
   }
-  return withRevisionLock(ctx.home, () => {
+  return changeStore(ctx, (store) => {
     // Bosun collected this snapshot before the lock: scope, status or until may differ.
-    Object.assign(entry, findEntry(ctx.home, entry.id));
+    Object.assign(entry, store.find(entry.id));
     if (!lapsed(entry)) return false;
-    apply(ctx, entry, 'expire');
+    apply(ctx, store, entry, 'expire');
     return true;
   });
 }
