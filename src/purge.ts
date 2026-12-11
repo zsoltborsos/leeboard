@@ -1,11 +1,7 @@
-import { rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { changeStore } from './change.js';
 import type { Ctx } from './context.js';
 import { type Entry, entryIdsIn, summarize, type Summary } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
-import { logChange } from './log.js';
-import { requirePermission } from './policy.js';
-import { findEntry, listEntries, scopeDir, withRevisionLock, writeEntry } from './store.js';
 
 /** How long `lb purge --closed` keeps a closed entry, counted from its last change. */
 export const KEEP_CLOSED_DAYS = 30;
@@ -26,11 +22,10 @@ export type PurgeTarget = { ids: string[] } | { closed: true; days: number };
  * Only interactive sessions may purge: Bosun and unattended runners never delete.
  */
 export function purgeEntries(ctx: Ctx, target: PurgeTarget, options: { dryRun?: boolean } = {}): PurgeResult {
-  requirePermission(ctx.identity, { action: 'purge' });
-  return withRevisionLock(ctx.home, () => {
-    const all = listEntries(ctx.home);
+  return changeStore(ctx, (store) => {
+    const all = store.entries();
     const chosen = 'ids' in target
-      ? [...new Map(target.ids.map((prefix) => findEntry(ctx.home, prefix)).map((entry) => [entry.id, entry])).values()]
+      ? [...new Map(target.ids.map((prefix) => store.find(prefix)).map((entry) => [entry.id, entry])).values()]
       : all.filter((entry) => entry.status !== 'active' && closedLongEnough(entry, ctx.now, target.days));
 
     const ids = new Set(chosen.map((entry) => entry.id));
@@ -63,16 +58,11 @@ export function purgeEntries(ctx: Ctx, target: PurgeTarget, options: { dryRun?: 
       const remaining = entry.supersedes.filter((id) => !ids.has(id));
       if (remaining.length > 0) entry.supersedes = remaining;
       else delete entry.supersedes;
-      writeEntry(ctx.home, entry);
-      logChange(ctx, entry, 'updated');
+      store.save(entry, 'updated');
     }
-    for (const entry of purged) {
-      rmSync(join(scopeDir(ctx.home, entry.scope), `${entry.id}.md`));
-      rmSync(join(ctx.home, 'revisions', `${entry.id}.jsonl`), { force: true });
-      logChange(ctx, entry, 'purged');
-    }
+    for (const entry of purged) store.remove(entry);
     return result;
-  });
+  }, 'purge');
 }
 
 function closedLongEnough(entry: Entry, now: Date, days: number): boolean {
