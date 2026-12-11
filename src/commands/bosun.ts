@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { expireLapsed } from '../change.js';
 import type { Ctx } from '../context.js';
-import { type Entry, entryIdsIn, isActive, staleHoldDays, summarize, type Summary } from '../entry.js';
+import { entryIdsIn, isActive, staleHoldDays, summarize, type Summary } from '../entry.js';
 import { usageError } from '../errors.js';
 import { listProjects } from '../projects.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
@@ -17,7 +17,7 @@ export interface BosunReport {
   deadReferences: { entry: Summary; paths: string[] }[];
   staleReferences: {
     entry: Summary;
-    citations: { id: string; status: 'superseded' | 'revoked' | 'missing'; current: string | null }[];
+    citations: { id: string; status: 'superseded' | 'revoked' | 'missing' | 'expired'; current: string | null }[];
   }[];
   duplicates: { scope: string; title: string; entries: Summary[] }[];
   staleHolds: { entry: Summary; untouchedDays: number }[];
@@ -48,23 +48,23 @@ export function bosun(ctx: Ctx, options: { dryRun?: boolean } = {}): BosunReport
     dryRun: options.dryRun ?? false, expired: [], deadReferences: [], staleReferences: [], duplicates: [], staleHolds: [],
     unreadable: scan.unreadable.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
   };
-  const entries = scan.entries.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const sorted = scan.entries.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const actor: Ctx = { ...ctx, identity: { ...ctx.identity, harness: 'bosun' } };
+  const localRoots = [homedir(), ...listProjects(ctx.home).flatMap((project) => project.paths)];
+  const expiredIds = new Set<string>();
+  const entries = sorted.map((snapshot) => {
+    const { entry, expired } = expireLapsed(actor, snapshot, { dryRun: report.dryRun });
+    if (expired) {
+      expiredIds.add(entry.id);
+      report.expired.push(summarize(entry));
+    }
+    return entry;
+  });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const resolveSuccessor = createSuccessorResolver(entries, ctx.now);
   const groups = new Map<string, BosunReport['duplicates'][number]>();
-  const actor: Ctx = { ...ctx, identity: { ...ctx.identity, harness: 'bosun' } };
-  const localRoots = [homedir(), ...listProjects(ctx.home).flatMap((project) => project.paths)];
 
   for (const entry of entries) {
-    let refreshed: Entry | undefined;
-    const expired = expireLapsed(actor, entry, {
-      dryRun: report.dryRun,
-      onRecheckSkipped: (current) => { refreshed = current; },
-    });
-    // Keep the scan record shared by byId and the successor resolver up to date.
-    const current = expired ?? refreshed;
-    if (current) Object.assign(entry, current);
-    if (expired) report.expired.push(summarize(expired));
     if (!isActive(entry, ctx.now)) continue;
 
     const summary = summarize(entry);
@@ -74,6 +74,7 @@ export function bosun(ctx: Ctx, options: { dryRun?: boolean } = {}): BosunReport
       const target = byId.get(id);
       if (!target) citations.push({ id, status: 'missing', current: null });
       else if (target.status === 'revoked') citations.push({ id, status: 'revoked', current: null });
+      else if (target.status === 'expired' && expiredIds.has(id)) citations.push({ id, status: 'expired', current: null });
       else if (target.status === 'superseded') {
         citations.push({ id, status: 'superseded', current: resolveSuccessor(id).current?.id ?? null });
       }

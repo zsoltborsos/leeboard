@@ -118,12 +118,13 @@ describe('expireLapsed', () => {
     // Live expiry re-reads the entry under the lock; the caller's snapshot must stay untouched.
     const revised = reviseEntry(ctx, entry.id, { title: 'Revised wording' });
 
-    const expired = expireLapsed({ ...ctx, now: new Date('2026-10-18T11:00:00Z') }, entry, { dryRun });
+    const result = expireLapsed({ ...ctx, now: new Date('2026-10-18T11:00:00Z') }, entry, { dryRun });
 
     expect(entry).toStrictEqual(before);
-    expect(expired).not.toBe(entry);
-    expect(expired).toMatchObject({ status: 'expired', title: dryRun ? 'Original wording' : 'Revised wording' });
-    expect(findEntry(home, entry.id)).toEqual(dryRun ? revised : expired);
+    expect(result.expired).toBe(true);
+    expect(result.entry).not.toBe(entry);
+    expect(result.entry).toMatchObject({ status: 'expired', title: dryRun ? 'Original wording' : 'Revised wording' });
+    expect(findEntry(home, entry.id)).toEqual(dryRun ? revised : result.entry);
   });
 });
 

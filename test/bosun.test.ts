@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { expireLapsed, reviseEntry } from '../src/change.js';
 import { bosun, renderBosun } from '../src/commands/bosun.js';
 import { brief } from '../src/commands/brief.js';
 import { check } from '../src/commands/check.js';
@@ -87,6 +88,20 @@ describe('Bosun expiry', () => {
     const before = snapshot(home);
     expect(bosun(ctx).expired).toEqual([]);
     expect(snapshot(home)).toEqual(before);
+  });
+
+  it('returns the refreshed entry without writes if its deadline was extended after the scan', () => {
+    const { home, ctx, put } = setup();
+    const stale = put({ id: 'rule-extended-0001', until: '2026-10-17' });
+    const beforeEntry = structuredClone(stale);
+    const refreshed = reviseEntry({ ...ctx, now: new Date('2026-10-17T12:00:00Z') }, stale.id, {
+      title: 'Extended deadline', until: '2026-10-19',
+    });
+    const beforeStore = snapshot(home);
+
+    expect(expireLapsed(ctx, stale)).toEqual({ entry: refreshed, expired: false });
+    expect(stale).toStrictEqual(beforeEntry);
+    expect(snapshot(home)).toEqual(beforeStore);
   });
 
   it('expires lapsed entries of every kind, since none can be changed once lapsed', () => {
@@ -329,6 +344,22 @@ describe('Bosun stale entry references', () => {
     put({ id: 'rule-citing-0001', title: 'rule-title-only-abcd', supersedes: [old.id, 'rule-provenance-abcd'],
       body: ['rule-citing-0001', old.id, 'rule-provenance-abcd', ...ids(targets)].join(' ') });
     expect(bosun(ctx).staleReferences).toEqual([]);
+  });
+
+  it.each([false, true])('reports citations to same-pass expiries regardless of scan order (dryRun: %s)', (dryRun) => {
+    const { ctx, put } = setup();
+    const target = put({ id: 'rule-m-lapsed-0001', until: '2026-10-17' });
+    const before = put({ id: 'rule-a-cites-0001', body: target.id });
+    const after = put({ id: 'rule-z-cites-0001', body: target.id });
+
+    const report = bosun(ctx, { dryRun });
+
+    expect(ids(report.expired)).toEqual([target.id]);
+    expect(report.staleReferences).toEqual([before, after].map(({ id }) => ({
+      entry: expect.objectContaining({ id }),
+      citations: [{ id: target.id, status: 'expired', current: null }],
+    })));
+    expect(renderBosun(report)).toContain(`cites ${target.id} (expired)`);
   });
 
   it('reports no active successor for a cited chain ending at a lapsed entry at the context clock', () => {

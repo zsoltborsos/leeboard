@@ -490,8 +490,9 @@ git history. Deleting is the owner's `lb purge` (section 4.1).
   the home directory or a registered project path; paths on other hosts and API routes
   are not "missing".
 - **Stale entry references**: an active entry's body cites an id that is superseded,
-  revoked or missing. It names the current replacement where one exists. Self-citations,
-  ids in the entry's own `supersedes` and naturally ended targets are ignored.
+  revoked, missing or expired in this pass. It names the current replacement where one
+  exists. Self-citations, ids in the entry's own `supersedes` and targets that already
+  ended naturally before the pass are ignored.
 - **Exact duplicates**: same scope and the same title after lowercasing and removing
   punctuation and extra whitespace.
 - **Stale holds**: holds untouched for seven days or more.

@@ -170,11 +170,10 @@ function append(body: string, addition: string): string {
 }
 
 /**
- * Apply a change the caller has checked: the new status, the section (commands sign it
- * `harness/session`; expiry, which no session asked for, signs it with the harness only),
- * then save. A dry run stops before the write.
+ * Apply a checked change in memory and return the mutated entry without saving it.
+ * Sections are signed `harness/session`, or with just the harness for expiry.
  */
-function apply(ctx: Ctx, store: StoreChange | null, entry: Entry, action: Exclude<Action, 'create'>, text = ''): Entry {
+function apply(ctx: Ctx, entry: Entry, action: Exclude<Action, 'create'>, text = ''): Entry {
   const { to, section: heading } = CHANGES[action];
   if (to) entry.status = to;
   const harness = ctx.identity.harness ?? 'unknown';
@@ -183,7 +182,6 @@ function apply(ctx: Ctx, store: StoreChange | null, entry: Entry, action: Exclud
     entry.body = append(entry.body, section(heading, timestamp(ctx.now), who, text));
   }
   entry.updated = timestamp(ctx.now);
-  store?.save(entry, to ? 'status' : 'updated');
   return entry;
 }
 
@@ -275,7 +273,9 @@ function transition(ctx: Ctx, idPrefix: string, action: 'release' | 'ack' | 'clo
     const entry = store.find(idPrefix);
     requirePermission(ctx.identity, { action, entry });
     requireApplies(entry, action, ctx.now);
-    return apply(ctx, store, entry, action, text);
+    apply(ctx, entry, action, text);
+    store.save(entry, CHANGES[action].to ? 'status' : 'updated');
+    return entry;
   });
 }
 
@@ -324,31 +324,30 @@ export function supersedeEntry(ctx: Ctx, oldIdPrefix: string, newIdPrefix: strin
     replacement.supersedes = [...new Set([...(replacement.supersedes ?? []), old.id])];
     replacement.updated = timestamp(ctx.now);
     store.save(replacement, 'updated');
-    apply(ctx, store, old, 'supersede');
+    store.save(apply(ctx, old, 'supersede'), 'status');
     return replacement;
   });
 }
 
 /**
- * Return the expired entry with a bare Expired section, or null if it is not lapsed.
- * Never mutate the input. A dry run returns the proposed result without using the store.
- * If the locked recheck alone skips expiry, pass the refreshed snapshot to onRecheckSkipped.
+ * Return the current entry and whether this call expired it, without mutating the input.
+ * A dry run returns a proposed result without using the store. If the locked recheck
+ * skips expiry, return the refreshed entry without writing it.
  */
 export function expireLapsed(
   ctx: Ctx,
   entry: Entry,
-  options: { dryRun?: boolean; onRecheckSkipped?: (current: Entry) => void } = {},
-): Entry | null {
+  options: { dryRun?: boolean } = {},
+): { entry: Entry; expired: boolean } {
   const lapsed = (candidate: Entry) => candidate.status === 'active' && !isActive(candidate, ctx.now);
-  if (!lapsed(entry)) return null;
-  if (options.dryRun) return apply(ctx, null, { ...entry }, 'expire');
+  if (!lapsed(entry)) return { entry, expired: false };
+  if (options.dryRun) return { entry: apply(ctx, { ...entry }, 'expire'), expired: true };
   return changeStore(ctx, (store) => {
     // Bosun collected this snapshot before the lock: scope, status or until may differ.
     const current = { ...entry, ...store.find(entry.id) };
-    if (!lapsed(current)) {
-      options.onRecheckSkipped?.(current);
-      return null;
-    }
-    return apply(ctx, store, current, 'expire');
+    if (!lapsed(current)) return { entry: current, expired: false };
+    apply(ctx, current, 'expire');
+    store.save(current, 'status');
+    return { entry: current, expired: true };
   });
 }
