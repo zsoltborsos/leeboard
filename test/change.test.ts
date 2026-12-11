@@ -6,6 +6,7 @@ import {
   changeStore,
   closeRequest,
   createEntry,
+  expireLapsed,
   type NewEntry,
   readSection,
   releaseHold,
@@ -102,6 +103,27 @@ describe('changeStore', () => {
     expect(existsSync(entryPath)).toBe(false);
     expect(readFileSync(join(scopeDir(home, moved.scope), `${entry.id}.md`), 'utf8')).toBe(serializeEntry(moved));
     expectAppended(logPath, before, moved, 'updated');
+  });
+});
+
+describe('expireLapsed', () => {
+  it.each([
+    { mode: 'dry run', dryRun: true },
+    { mode: 'live run', dryRun: false },
+  ])('$mode returns an expired copy without changing its input', ({ dryRun }) => {
+    const home = tempDir();
+    const ctx: Ctx = { home, cwd: home, now: NOW, identity: { harness: 'bosun', session: 'B', origin: 'agent-inferred' } };
+    const entry = createEntry(ctx, { kind: 'rule', title: 'Original wording', scope: 'global', until: '2026-10-18T10:00:00Z' });
+    const before = structuredClone(entry);
+    // Live expiry re-reads the entry under the lock; the caller's snapshot must stay untouched.
+    const revised = reviseEntry(ctx, entry.id, { title: 'Revised wording' });
+
+    const expired = expireLapsed({ ...ctx, now: new Date('2026-10-18T11:00:00Z') }, entry, { dryRun });
+
+    expect(entry).toStrictEqual(before);
+    expect(expired).not.toBe(entry);
+    expect(expired).toMatchObject({ status: 'expired', title: dryRun ? 'Original wording' : 'Revised wording' });
+    expect(findEntry(home, entry.id)).toEqual(dryRun ? revised : expired);
   });
 });
 
