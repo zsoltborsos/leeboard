@@ -18,6 +18,8 @@ Leeboard 0.1.0 is feature-complete for its first public release and not yet tagg
   supersede chains ending at lapsed entries have no current replacement.
   `lb --version` / `lb -v` prints the installed package version. `--status` is accepted
   only by `list`; any other command exits USAGE (`revise` with its own message).
+  `lb ack` and `lb close` take an optional `--note` recording the outcome. `lb review`
+  only shows the owner's digest; `--mark-seen` moves the owner's cursor.
 - **Command modules.** Every command entry point owns its finished `RunResult` through
   a required flags-object interface. Context is concrete except where validation must
   precede identity resolution; creation aliases share one create command. `src/run.ts`
@@ -64,9 +66,9 @@ Leeboard 0.1.0 is feature-complete for its first public release and not yet tagg
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,627 tests pass, including identity/validation ordering and
+Build, typecheck and all 1,638 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,625 tests, 2 skipped). `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(1,636 tests, 2 skipped). `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two

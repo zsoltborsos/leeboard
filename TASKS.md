@@ -5,10 +5,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-- Helmraiser `ack-close-note`: `lb ack` and `lb close` take an optional `--note` recording
-  the outcome (today `ack --note` is silently dropped).
-- Helmraiser `review-peek-default` (after `ack-close-note`): plain `lb review` only shows;
-  `--mark-seen` moves the owner's cursor; `--peek` is removed and the docs updated.
 - Upload `docs/brand/leeboard-social.png` as the repository's social preview
   (Settings → General; the API cannot set it).
 - Rerun the opt-in speed test on an idle machine:
