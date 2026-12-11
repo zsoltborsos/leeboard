@@ -5,12 +5,48 @@ import { EXIT, LeeboardError } from './errors.js';
 import { type LogEvent, type LogLine, logChange } from './log.js';
 import { type EntryAction, requirePermission } from './policy.js';
 import { resolveProject } from './projects.js';
-import { appendRevision, createEntryFile, findEntry, scopeDir, withRevisionLock, writeEntry } from './store.js';
+import { appendRevision, createEntryFile, deleteEntryFiles, findEntry, listEntries, scopeDir, withRevisionLock, writeEntry } from './store.js';
 
 // Every change to an entry goes through this module: creating it, moving it between
 // statuses, and appending dated sections to its body. Callers name the change; this
 // module decides whether it applies, whether the caller may make it, and rejects
 // credential-like text before writing atomically and logging.
+
+export interface StoreChange {
+  /** Every readable entry, read under the lock. */
+  entries(): Entry[];
+  /** Find by id prefix (exit 4 when unknown or ambiguous). */
+  find(idPrefix: string): Entry;
+  /** Atomic write, then its log line. */
+  save(entry: Entry, event: LogEvent, options?: { previousScope?: string; revision?: LogLine['revision'] }): void;
+  /** Delete the entry file and its revision history, then log `purged`. */
+  remove(entry: Entry): void;
+}
+
+/**
+ * Change existing entries. Check owner permission first if requested (exit 6, nothing
+ * written on refusal), then hold the store lock for the synchronous `change` callback.
+ * Use the StoreChange methods only within that callback.
+ */
+export function changeStore<T>(
+  ctx: Ctx,
+  change: (store: StoreChange) => T,
+  ownerAction?: 'purge' | 'project-rename' | 'project-remove',
+): T {
+  if (ownerAction !== undefined) requirePermission(ctx.identity, { action: ownerAction });
+  return withRevisionLock(ctx.home, () => change({
+    entries: () => listEntries(ctx.home),
+    find: (idPrefix) => findEntry(ctx.home, idPrefix),
+    save(entry, event, options) {
+      writeEntry(ctx.home, entry, options?.previousScope);
+      logChange(ctx, entry, event, options?.revision);
+    },
+    remove(entry) {
+      deleteEntryFiles(ctx.home, entry);
+      logChange(ctx, entry, 'purged');
+    },
+  }));
+}
 
 type Action = EntryAction | 'expire';
 type Heading = 'Released' | 'Acknowledged' | 'Closed' | 'Reply' | 'Revoked' | 'Expired';

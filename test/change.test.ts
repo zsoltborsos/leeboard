@@ -1,24 +1,109 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ackHandoff,
+  changeStore,
   closeRequest,
   createEntry,
   type NewEntry,
   readSection,
   releaseHold,
   replyToRequest,
+  reviseEntry,
   revokeEntry,
+  type StoreChange,
   supersedeEntry,
 } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
-import { type Harness, KINDS, type Kind, kindOfId, makeId, type Origin } from '../src/entry.js';
+import { type Entry, type Harness, KINDS, type Kind, kindOfId, makeId, type Origin, serializeEntry } from '../src/entry.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
+import type { LogEvent } from '../src/log.js';
 import { findEntry, scopeDir } from '../src/store.js';
 import { tempDir } from './helpers.js';
 
 const NOW = new Date('2026-10-18T09:00:00Z');
+
+describe('changeStore', () => {
+  function setup() {
+    const home = tempDir();
+    const ctx: Ctx = { home, cwd: home, now: NOW, identity: { harness: 'pi', session: 'B', origin: 'agent-inferred' } };
+    const entry = createEntry(ctx, { kind: 'rule', title: 'A rule', scope: 'global', body: 'Start here.' });
+    const entryPath = join(scopeDir(home, entry.scope), `${entry.id}.md`);
+    return { home, ctx, entry, entryPath, logPath: join(home, 'log.jsonl') };
+  }
+
+  function expectAppended(logPath: string, before: Buffer, entry: Entry, event: LogEvent) {
+    const line = JSON.stringify({
+      ts: '2026-10-18T09:00:00Z', id: entry.id, kind: entry.kind, scope: entry.scope,
+      event, status: entry.status, harness: 'pi', session: 'B',
+    });
+    expect(readFileSync(logPath)).toEqual(Buffer.concat([before, Buffer.from(line + '\n')]));
+  }
+
+  describe.each(['bosun', 'helmraiser'] as const)('%s', (harness) => {
+    it.each([
+      ['purge', 'purge entries'],
+      ['project-rename', 'rename projects'],
+      ['project-remove', 'remove projects'],
+    ] as const)('refuses %s before acquiring the lock or writing', (action, operation) => {
+      const { home, ctx, entry, entryPath, logPath } = setup();
+      const beforeEntry = readFileSync(entryPath);
+      const beforeLog = readFileSync(logPath);
+      const actor = { ...ctx, identity: { ...ctx.identity, harness } };
+      const change = vi.fn((store: StoreChange) => store.remove(entry));
+
+      expect(() => changeStore(actor, change, action)).toThrow(expect.objectContaining({
+        exitCode: EXIT.NOT_PERMITTED,
+        message: `${harness} may not ${operation}; ask the owner or an interactive session`,
+      }));
+      expect(change).not.toHaveBeenCalled();
+      expect(readFileSync(entryPath)).toEqual(beforeEntry);
+      expect(readFileSync(logPath)).toEqual(beforeLog);
+      expect(existsSync(join(home, 'state'))).toBe(false);
+    });
+  });
+
+  it('saves the entry and appends exactly one log line', () => {
+    const { ctx, entry, entryPath, logPath } = setup();
+    const before = readFileSync(logPath);
+    const updated = changeStore(ctx, (store) => {
+      const updated = { ...store.find(entry.id), body: 'Updated body.\n' };
+      store.save(updated, 'updated');
+      return updated;
+    });
+
+    expect(updated).toEqual({ ...entry, body: 'Updated body.\n' });
+    expect(readFileSync(entryPath, 'utf8')).toBe(serializeEntry(updated));
+    expectAppended(logPath, before, updated, 'updated');
+  });
+
+  it('removes the entry and its revision history and appends one purged line', () => {
+    const { home, ctx, entry, entryPath, logPath } = setup();
+    const revised = reviseEntry(ctx, entry.id, { title: 'A revised rule' });
+    const historyPath = join(home, 'revisions', `${entry.id}.jsonl`);
+    expect(existsSync(historyPath)).toBe(true);
+    const before = readFileSync(logPath);
+
+    changeStore(ctx, (store) => store.remove(store.find(entry.id)), 'purge');
+
+    expect(existsSync(entryPath)).toBe(false);
+    expect(existsSync(historyPath)).toBe(false);
+    expectAppended(logPath, before, revised, 'purged');
+  });
+
+  it('moves an entry to its new scope when previousScope is supplied', () => {
+    const { home, ctx, entry, entryPath, logPath } = setup();
+    const before = readFileSync(logPath);
+    const moved = { ...entry, scope: 'machine' };
+
+    changeStore(ctx, (store) => store.save(moved, 'updated', { previousScope: 'global' }));
+
+    expect(existsSync(entryPath)).toBe(false);
+    expect(readFileSync(join(scopeDir(home, moved.scope), `${entry.id}.md`), 'utf8')).toBe(serializeEntry(moved));
+    expectAppended(logPath, before, moved, 'updated');
+  });
+});
 
 describe('makeId', () => {
   it('is <kind>-<slug>-<suffix>', () => {

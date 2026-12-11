@@ -72,6 +72,11 @@ export function writeEntry(home: string, entry: Entry, previousScope?: string): 
   }
 }
 
+export function deleteEntryFiles(home: string, entry: Entry): void {
+  rmSync(join(scopeDir(home, entry.scope), `${entry.id}.md`));
+  rmSync(join(home, 'revisions', `${entry.id}.jsonl`), { force: true });
+}
+
 /** Acquisition time, falling back to directory mtime for missing or damaged ownership data. */
 function lockTime(lock: string, mtime: number): number {
   try {
