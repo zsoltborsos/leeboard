@@ -52,13 +52,11 @@ provider credentials. See [AGENTS.md](AGENTS.md) for the rules that bind every c
 ## Code Style
 
 Leeboard is strict TypeScript (ESM) tested with Vitest. Match the style of the
-surrounding code; there is no formatter or linter to run. Before opening a pull request:
+surrounding code; there is no formatter or linter to run. Before opening a pull request,
+run every gate CI runs:
 
 ```bash
-npm run build
-npm test
-npm run test:future
-npm run typecheck
+npm run check
 ```
 
 Two constraints to keep in mind when changing code:

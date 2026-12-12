@@ -36,10 +36,7 @@ Current state and next moves: [CURRENT_STATE.md](CURRENT_STATE.md) and [TASKS.md
 
 ```bash
 npm ci
-npm run build
-npm test
-npm run test:future
-npm run typecheck
+npm run check   # build, typecheck, tests, and tests under a clock five years ahead
 ```
 
 Node ≥ 25, TypeScript (strict, ESM), Vitest. The CLI binary is `lb` (`dist/cli.js`),

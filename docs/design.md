@@ -197,6 +197,10 @@ agents that write freely still never delete.
 | Bosun | Cannot revoke a `user-stated` entry (exit 6). It may revise or supersede one while preserving the owner's meaning, or flag it in its report. Cannot purge, remove projects or rename projects (exit 6). |
 | Everyone else | None beyond the entry's own state (section 4.1). |
 
+Supersede judges permission on the old entry only. The replacement must be active; its
+author, session and kind are not judged, so a worker may retire its own entry into one
+another session wrote.
+
 Actor permissions are implemented in [`src/policy.ts`](../src/policy.ts).
 Unattended workers run without a person to check a hold or grant, so they do not place
 them. An interactive session or the owner does.

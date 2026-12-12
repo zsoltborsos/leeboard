@@ -39,6 +39,7 @@
     "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "test": "vitest run",
     "test:future": "LEEBOARD_TEST_FUTURE=1 vitest run",
+    "check": "npm run build && npm run typecheck && npm test && npm run test:future",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
