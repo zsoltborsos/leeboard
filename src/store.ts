@@ -142,8 +142,9 @@ function recoverStaleLock(lock: string): boolean {
 }
 
 /**
- * Serialize revisions and lifecycle mutations from lookup through persistence,
- * including scope moves and both entries in a supersede. Creation stays lock-free.
+ * Serialize revisions, lifecycle mutations and project registry mutations from lookup
+ * through persistence, including scope moves and both entries in a supersede.
+ * Entry creation stays lock-free.
  * Recover locks older than ten seconds using owner.json's acquisition ts (or directory
  * mtime for unreadable/missing ownership data), never PID liveness across namespaces.
  * One reaper claims and renames the stale directory before removing it; losers retry.

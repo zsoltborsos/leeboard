@@ -50,6 +50,7 @@ First public release.
   revisions and lifecycle changes.
 - Project resolution through the git main checkout (so worktrees share a project),
   registered paths and git remotes.
+- `lb project add` now takes the store lock.
 - Harness identities `claude-code`, `pi`, `helmraiser`, `funkyoctopus`, `bosun` and
   `user`, with restrictions for unattended runners: no holds or grants, and changes only
   to their own entries.
