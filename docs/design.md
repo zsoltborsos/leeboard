@@ -136,7 +136,7 @@ writing it.
 | `lb reply <id> --body` | request | appends a `Reply` section; stays active |
 | `lb close <id> [--note <text>]` | request | status `done`; a nonblank note appends a `Closed` section |
 | `lb revoke <id> --reason` | any | status `revoked`; the reason is appended |
-| `lb supersede <old> --by <new>` | any | old becomes `superseded`; new gains `supersedes: [old]` |
+| `lb supersede <old> --by <new>` | any | old becomes `superseded`; new, which must be active, gains `supersedes: [old]` |
 | `lb revise <id> …` | any | wording, scope or kind fields change in place; the id stays |
 | Bosun expiry | any | status `expired` once `until` has passed |
 | `lb purge <id>…` / `lb purge --closed [--days <n>]` | any status | the entry is deleted (see Purge) |

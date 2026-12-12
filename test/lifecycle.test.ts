@@ -428,6 +428,23 @@ describe('supersede', () => {
     expect(failure(() => supersedeEntry(other, old.id, next.id)).exitCode).toBe(EXIT.BAD_TRANSITION);
     expect(findEntry(home, next.id)).toEqual(next);
   });
+
+  it.each([
+    ['revoked', 'revoked'],
+    ['lapsed', 'lapsed'],
+  ] as const)('refuses a %s replacement with exit 5 and changes nothing', (_case, status) => {
+    const { home, other, add } = setup();
+    const old = add({ kind: 'rule', title: 'Old rule' });
+    const next = status === 'lapsed'
+      ? add({ kind: 'rule', title: 'New rule', until: '2026-10-17T18:00:00Z' })
+      : add({ kind: 'rule', title: 'New rule' });
+    if (status === 'revoked') revokeEntry(other, next.id, 'gone');
+    const before = dump(home, [old, next]);
+    const error = failure(() => supersedeEntry(other, old.id, next.id));
+    expect(error.exitCode).toBe(EXIT.BAD_TRANSITION);
+    expect(error.message).toBe(`cannot supersede ${old.id} by ${next.id}: the replacement must be active (it is status ${status})`);
+    expect(dump(home, [old, next])).toBe(before);
+  });
 });
 
 describe.each(RUNNERS)('%s guard: supersede', (harness) => {

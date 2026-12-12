@@ -23,6 +23,7 @@ Leeboard 0.1.0 is feature-complete for its first public release and not yet tagg
   supersede chains ending at lapsed entries have no current replacement. Lifecycle
   commands, `revise` and `supersede` refuse a lapsed entry (exit 5); only Bosun expiry
   acts on it, for every kind. A create or revise whose `until` has passed exits 1.
+  `supersede` also refuses a replacement that is not active (exit 5).
   `lb --version` / `lb -v` prints the installed package version. Each command accepts
   only its own flags plus `--json`, `--help`, `--cwd` and the identity flags; any other
   flag exits USAGE (`revise` refuses `--kind`, `--origin` and `--status` with its own message).

@@ -321,6 +321,13 @@ export function supersedeEntry(ctx: Ctx, oldIdPrefix: string, newIdPrefix: strin
       throw new LeeboardError(`cannot supersede ${old.id} by itself`, EXIT.BAD_TRANSITION);
     }
     requireApplies(old, 'supersede', ctx.now);
+    // A non-active replacement would retire the old entry into a chain that has already ended.
+    if (!isActive(replacement, ctx.now)) {
+      throw new LeeboardError(
+        `cannot supersede ${old.id} by ${replacement.id}: the replacement must be active (it is status ${displayStatus(replacement, ctx.now)})`,
+        EXIT.BAD_TRANSITION,
+      );
+    }
     replacement.supersedes = [...new Set([...(replacement.supersedes ?? []), old.id])];
     replacement.updated = timestamp(ctx.now);
     store.save(replacement, 'updated');

@@ -76,7 +76,8 @@ write a new entry. A written `--until` must be a date still ahead.
   stay as they were. Kind-specific field fixes do not change the entry's kind:
   `lb revise` cannot change kind or origin; do not pass `--origin`.
 - A different entry replaces an older one, or several entries merge: write the new
-  entry, then `lb supersede <old> --by <new>` for each replaced entry.
+  entry, then `lb supersede <old> --by <new>` for each replaced entry. The new entry
+  must be active.
 - Wrong with no replacement: `lb revoke <id> --reason "…"`.
 - Noise that should not stay even as history (wrong, about something that no longer
   exists, clutter): `lb purge <id>`, only on the user's word. `lb purge --closed` clears

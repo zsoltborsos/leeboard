@@ -41,7 +41,7 @@ First public release.
   entries nor log, and Bosun still persists `expired`. A lapsed entry is not active:
   `release`, `ack`, `close`, `reply`, `revoke`, `revise` and `supersede` refuse it
   (exit 5), and Bosun expires it whatever its kind. A write whose `until` has already
-  passed exits 1.
+  passed exits 1. `supersede` also refuses a replacement that is not active (exit 5).
 - `lb review`, the owner's digest of new, changed and closed entries (new entries name
   their creator; changed and closed ones name who made the change), and `lb usage`, a
   count of observed brief and check calls with sample sizes.
