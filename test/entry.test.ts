@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { type Entry, entryIdsIn, isActive, staleHoldDays, KINDS, parseEntry, serializeEntry } from '../src/entry.js';
+import { type Entry, entryIdsIn, isActive, staleHoldDays, KINDS, parseEntry, projectScope, scopeProject, serializeEntry } from '../src/entry.js';
+
+describe('project scopes', () => {
+  it('builds and reads a project scope without changing the name', () => {
+    expect(projectScope('Api.v2_test-1')).toBe('project:Api.v2_test-1');
+    expect(scopeProject('project:Api.v2_test-1')).toBe('Api.v2_test-1');
+  });
+
+  it.each(['global', 'machine', 'project:', 'project:../bad'])('returns null for %s', (scope) => {
+    expect(scopeProject(scope)).toBeNull();
+  });
+});
 
 describe('entry file format', () => {
   const hold: Entry = {

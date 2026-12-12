@@ -2,9 +2,10 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { changeStore } from './change.js';
 import type { Ctx } from './context.js';
+import { PROJECT_NAME } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { addProject, listProjects, type Project } from './projects.js';
-import { listEntriesWithDiagnostics, PROJECT_NAME } from './store.js';
+import { listEntriesWithDiagnostics } from './store.js';
 
 /**
  * Rename a registered project: its folder, `scope: project:<old>` on every entry in it and

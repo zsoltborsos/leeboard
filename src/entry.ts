@@ -191,12 +191,27 @@ export function timestamp(date: Date): string {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+export const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const PROJECT_PREFIX = 'project:';
+
+/** `project:<name>`. */
+export function projectScope(name: string): string {
+  return PROJECT_PREFIX + name;
+}
+
+/** The project name in a `project:<name>` scope, or null when the scope is not a project's. */
+export function scopeProject(scope: string): string | null {
+  if (!scope.startsWith(PROJECT_PREFIX)) return null;
+  const name = scope.slice(PROJECT_PREFIX.length);
+  return PROJECT_NAME.test(name) ? name : null;
+}
+
 /** Where a handoff or request is addressed: `project:<name>`, `session:<id>`, `harness:<name>` or `any`. */
 export function isValidTarget(to: string): boolean {
   if (to === 'any') return true;
   const [type, ...rest] = to.split(':');
   const value = rest.join(':');
-  if (type === 'project') return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value);
+  if (type === 'project') return PROJECT_NAME.test(value);
   if (type === 'session') return /^\S+$/.test(value);
   if (type === 'harness') return (HARNESSES as readonly string[]).includes(value);
   return false;

@@ -2,10 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { type Entry, HARNESSES, parseEntry, type RevisionRecord, serializeEntry } from './entry.js';
+import { type Entry, HARNESSES, parseEntry, PROJECT_NAME, type RevisionRecord, serializeEntry } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
-
-export const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const LOCK_STALE_MS = 10_000;
 const LOCK_WAIT_MS = 15_000;

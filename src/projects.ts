@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { formatFrontmatter, parseFrontmatter } from './entry.js';
+import { formatFrontmatter, parseFrontmatter, PROJECT_NAME } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { findRepo, git, type GitRepo } from './git.js';
-import { PROJECT_NAME, writeFileAtomic } from './store.js';
+import { writeFileAtomic } from './store.js';
 
 export interface Project {
   name: string;
