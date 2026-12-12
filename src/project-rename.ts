@@ -2,10 +2,10 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { changeStore } from './change.js';
 import type { Ctx } from './context.js';
-import { PROJECT_NAME } from './entry.js';
+import { PROJECT_NAME, projectScope } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { addProject, listProjects, type Project } from './projects.js';
-import { listEntriesWithDiagnostics } from './store.js';
+import { listEntriesWithDiagnostics, projectDir } from './store.js';
 
 /**
  * Rename a registered project: its folder, `scope: project:<old>` on every entry in it and
@@ -23,8 +23,8 @@ export function renameProject(ctx: Ctx, from: string, to: string, path?: string)
     const old = projects.find((project) => project.name === from) ?? fail(`no project named '${from}'`);
     if (projects.some((project) => project.name === to)) fail(`project '${to}' already exists`);
 
-    const oldScope = `project:${from}`;
-    const newScope = `project:${to}`;
+    const oldScope = projectScope(from);
+    const newScope = projectScope(to);
     // A file lb cannot parse would be left behind and keep the old folder alive.
     const [unreadable] = listEntriesWithDiagnostics(ctx.home, [oldScope]).unreadable;
     if (unreadable) fail(`cannot rename project '${from}': unreadable entry file ${unreadable.path}; fix or remove it first`);
@@ -41,7 +41,7 @@ export function renameProject(ctx: Ctx, from: string, to: string, path?: string)
       paths: path === undefined ? old.paths : [resolve(path), ...old.paths],
       remotes: old.remotes,
     });
-    const oldDir = join(ctx.home, 'projects', from);
+    const oldDir = projectDir(ctx.home, from);
     const entriesDir = join(oldDir, 'entries');
     if (existsSync(entriesDir) && readdirSync(entriesDir).some((name) => name.endsWith('.md'))) {
       throw new Error(`entries are left in ${entriesDir}; nothing was removed`);
