@@ -5,6 +5,8 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
+- Helmraiser `project-registry`: one home for the `project:<name>` spelling and the
+  `projects/<name>/` layout; `lb project add` takes the store lock.
 - Upload `docs/brand/leeboard-social.png` as the repository's social preview
   (Settings → General; the API cannot set it).
 - Rerun the opt-in speed test on an idle machine:
@@ -19,7 +21,12 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Later
 
-From the 25 Nov architecture review; explore before committing to them.
+From the 11 Dec architecture review, checked again on 12 Dec and not worth doing now:
 
-- Project registry: one module owns the `projects/<name>/` layout and the
-  `project:<name>` scope string; rename and remove become its operations.
+- One context type for every command (lazy identity, clock and stdin as fields). Per-command
+  flags already landed; the `() => Ctx` thunks are deliberate (validate before identity).
+- A cheap counts path for brief's owner-review line. Brief took ~120 ms on the real store
+  (14 changes pending) and ~225 ms with the whole 1,411-line log unreviewed: revisit if
+  the owner's backlog routinely grows that large.
+- Inject the Bosun full pass's agent launcher. Its PATH-shim tests take 2.5 s, so the
+  payoff is small.
