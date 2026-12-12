@@ -5,8 +5,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-- Helmraiser `project-registry`: one home for the `project:<name>` spelling and the
-  `projects/<name>/` layout; `lb project add` takes the store lock.
 - Upload `docs/brand/leeboard-social.png` as the repository's social preview
   (Settings → General; the API cannot set it).
 - Rerun the opt-in speed test on an idle machine:

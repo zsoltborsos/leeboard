@@ -13,6 +13,9 @@ Leeboard 0.1.0 is feature-complete for its first public release and not yet tagg
   permission, the store lock, and write-plus-log in one place. Successor resolution is
   pure and lives in `src/successor.ts`, with the annotation, `→` target and JSON stripping
   that delta and review share.
+  `src/entry.ts` spells the `project:<name>` scope (`projectScope`, `scopeProject`);
+  `src/store.ts` owns the `projects/<name>/` layout (`projectDir`, `projectNames`); only
+  `src/projects.ts` writes `project.md`, and `lb project add` takes the store lock.
 - **CLI.** `lb` / `leeboard`: `init`, `add`, `hold`, `grant`, `handoff`, `request`,
   `release`, `ack`, `reply`, `close`, `revoke`, `supersede`, `revise`, `show`, `list`,
   `search`, `purge`, `brief`, `delta`, `check`, `review`, `usage`, `bosun`, and
