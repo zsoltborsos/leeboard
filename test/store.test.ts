@@ -12,6 +12,7 @@ import {
   initStore,
   listEntries,
   listEntriesWithDiagnostics,
+  projectNames,
   resolveHome,
   scopeDir,
   withRevisionLock,
@@ -395,6 +396,17 @@ describe('listEntries with an id filter', () => {
     writeEntry(home, sampleEntry({ id: 'request-y-0003', kind: 'request', scope: 'machine', to: 'any' }));
     const inbox = listEntries(home, undefined, (id) => id.startsWith('handoff-') || id.startsWith('request-'));
     expect(inbox.map((e) => e.id).sort()).toEqual(['handoff-x-0002', 'request-y-0003']);
+  });
+});
+
+describe('projectNames', () => {
+  it('lists only directories with valid project names, in order', () => {
+    const home = tempDir();
+    expect(projectNames(home)).toEqual([]);
+    const projects = join(home, 'projects');
+    for (const name of ['beta', 'alpha', '.hidden']) mkdirSync(join(projects, name), { recursive: true });
+    writeFileSync(join(projects, 'notes'), 'Not a project.');
+    expect(projectNames(home)).toEqual(['alpha', 'beta']);
   });
 });
 

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { type Entry, HARNESSES, parseEntry, PROJECT_NAME, type RevisionRecord, serializeEntry } from './entry.js';
+import { type Entry, HARNESSES, parseEntry, PROJECT_NAME, projectScope, type RevisionRecord, scopeProject, serializeEntry } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 
 const LOCK_STALE_MS = 10_000;
@@ -37,22 +37,33 @@ export function writeFileAtomic(path: string, content: string): void {
   }
 }
 
+/** `<home>/projects/<name>`: a project's folder, holding `project.md` and `entries/`. */
+export function projectDir(home: string, name: string): string {
+  return join(home, 'projects', name);
+}
+
+/** Names of the folders under `<home>/projects` that are valid project names, sorted; [] when there are none. */
+export function projectNames(home: string): string[] {
+  try {
+    return readdirSync(join(home, 'projects'), { withFileTypes: true })
+      .filter((dir) => dir.isDirectory() && PROJECT_NAME.test(dir.name))
+      .map((dir) => dir.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 /** `global`, `machine` or `project:<name>` -> the directory holding that scope's entry files. */
 export function scopeDir(home: string, scope: string): string {
   if (scope === 'global' || scope === 'machine') return join(home, scope, 'entries');
-  const name = scope.startsWith('project:') ? scope.slice('project:'.length) : '';
-  if (PROJECT_NAME.test(name)) return join(home, 'projects', name, 'entries');
+  const name = scopeProject(scope);
+  if (name !== null) return join(projectDir(home, name), 'entries');
   throw new LeeboardError(`invalid scope '${scope}' (use global, machine or project:<name>)`, EXIT.USAGE);
 }
 
 export function allScopes(home: string): string[] {
-  let projects: string[] = [];
-  try {
-    projects = readdirSync(join(home, 'projects')).filter((name) => PROJECT_NAME.test(name));
-  } catch {
-    // no projects yet
-  }
-  return ['global', 'machine', ...projects.sort().map((name) => `project:${name}`)];
+  return ['global', 'machine', ...projectNames(home).map(projectScope)];
 }
 
 function entryFiles(home: string, scope: string): string[] {
