@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ctx } from '../context.js';
-import { isActive, type Kind, newestFirst, staleHoldDays, summarize, type Summary } from '../entry.js';
+import { isActive, type Kind, newestFirst, scopeProject, staleHoldDays, summarize, type Summary } from '../entry.js';
 import { clip, describeHold, plural } from '../format.js';
 import { git, type GitRepo } from '../git.js';
 import { logSize, writeCursor } from '../log.js';
@@ -133,7 +133,7 @@ export function renderBriefWithCount(data: BriefData): { text: string; entries: 
   if (data.unregisteredRepo) {
     header.push(`This git repository is unregistered. Register it: lb project add <name> --path ${data.unregisteredRepo}`);
   }
-  const scopeSuffix = (entry: Summary) => (entry.scope.startsWith('project:') ? '' : ` (${entry.scope})`);
+  const scopeSuffix = (entry: Summary) => (scopeProject(entry.scope) !== null ? '' : ` (${entry.scope})`);
 
   const entrySections: Section[] = [
     {

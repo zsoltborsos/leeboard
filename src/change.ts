@@ -1,6 +1,6 @@
 import type { Ctx } from './context.js';
 import { assertNoCredentials } from './credentials.js';
-import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, type RevisionBefore, type Status, timestamp } from './entry.js';
+import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, projectScope, type RevisionBefore, type Status, timestamp } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { type LogEvent, type LogLine, logChange } from './log.js';
 import { type EntryAction, type PolicyAction, requirePermission } from './policy.js';
@@ -264,7 +264,7 @@ export function reviseEntry(ctx: Ctx, idPrefix: string, input: RevisionInput): E
 
 function defaultScope(ctx: Ctx): string {
   const { project } = resolveProject(ctx.home, ctx.cwd);
-  return project ? `project:${project}` : 'global';
+  return project ? projectScope(project) : 'global';
 }
 
 /** Lifecycle lookup through persistence shares the revision gate, including scope moves. */

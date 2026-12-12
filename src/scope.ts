@@ -1,5 +1,5 @@
 import type { Ctx } from './context.js';
-import { type Author, type Entry, kindOfId } from './entry.js';
+import { type Author, type Entry, kindOfId, projectScope } from './entry.js';
 import type { GitRepo } from './git.js';
 import { resolveProject } from './projects.js';
 
@@ -13,7 +13,7 @@ export interface View {
 
 export function viewFor(ctx: Ctx): View {
   const { project, repo } = resolveProject(ctx.home, ctx.cwd);
-  return { project, repo, scopes: ['global', 'machine', ...(project ? [`project:${project}`] : [])] };
+  return { project, repo, scopes: ['global', 'machine', ...(project ? [projectScope(project)] : [])] };
 }
 
 /** Handoffs and requests carry their kind in the id, so the inbox scan can skip other files unread. */
@@ -28,7 +28,7 @@ export function addressedToMe(entry: Pick<Entry, 'kind' | 'to'>, view: View, ide
   const { to } = entry;
   return (
     to === 'any' ||
-    (view.project !== null && to === `project:${view.project}`) ||
+    (view.project !== null && to === projectScope(view.project)) ||
     (identity.session !== null && to === `session:${identity.session}`) ||
     (identity.harness !== null && to === `harness:${identity.harness}`)
   );
