@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { formatFrontmatter, parseFrontmatter, PROJECT_NAME } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { findRepo, git, type GitRepo } from './git.js';
-import { writeFileAtomic } from './store.js';
+import { projectDir, projectNames, writeFileAtomic } from './store.js';
 
 export interface Project {
   name: string;
@@ -12,7 +12,7 @@ export interface Project {
 }
 
 function projectFile(home: string, name: string): string {
-  return join(home, 'projects', name, 'project.md');
+  return join(projectDir(home, name), 'project.md');
 }
 
 function readProject(file: string): Project | null {
@@ -45,14 +45,7 @@ export function addProject(
 }
 
 export function listProjects(home: string): Project[] {
-  let names: string[];
-  try {
-    names = readdirSync(join(home, 'projects'));
-  } catch {
-    return [];
-  }
-  return names
-    .sort()
+  return projectNames(home)
     .map((name) => readProject(projectFile(home, name)))
     .filter((project): project is Project => project !== null);
 }
