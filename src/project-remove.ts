@@ -2,10 +2,10 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { changeStore } from './change.js';
 import type { Ctx } from './context.js';
+import { projectScope } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
-import { listProjects, type Project } from './projects.js';
-import { formatFrontmatter } from './entry.js';
-import { writeFileAtomic } from './store.js';
+import { listProjects, type Project, writeProject } from './projects.js';
+import { projectDir } from './store.js';
 
 export type RemoveResult = { removed: string } | { project: Project; droppedPaths: string[] };
 
@@ -28,15 +28,16 @@ export function removeProject(ctx: Ctx, name: string, paths: string[] = []): Rem
       const kept = project.paths.filter((p) => !drop.includes(p));
       if (kept.length === 0) usage(`that would leave '${name}' with no path; remove the project instead`);
       const updated = { ...project, paths: kept };
-      writeFileAtomic(join(ctx.home, 'projects', name, 'project.md'), formatFrontmatter(updated, ''));
+      writeProject(ctx.home, updated);
       return { project: updated, droppedPaths: drop };
     }
 
-    const scope = `project:${name}`;
+    const scope = projectScope(name);
     const blockers = store.entries()
       .filter((entry) => entry.scope === scope || (entry.status === 'active' && entry.to === scope))
       .map((entry) => entry.id);
-    const entriesDir = join(ctx.home, 'projects', name, 'entries');
+    const dir = projectDir(ctx.home, name);
+    const entriesDir = join(dir, 'entries');
     const files = existsSync(entriesDir) ? readdirSync(entriesDir).filter((f) => f.endsWith('.md')) : [];
     if (blockers.length > 0 || files.length > 0) {
       const ids = blockers.length > 0 ? blockers : files.map((f) => f.replace(/\.md$/, ''));
@@ -45,7 +46,7 @@ export function removeProject(ctx: Ctx, name: string, paths: string[] = []): Rem
         EXIT.BAD_TRANSITION,
       );
     }
-    rmSync(join(ctx.home, 'projects', name), { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
     return { removed: name };
   }, { ownerAction: 'project-remove' });
 }
