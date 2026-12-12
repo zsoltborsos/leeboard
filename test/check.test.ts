@@ -13,6 +13,8 @@ function world(now = '2026-10-17T14:02:11Z') {
   const home = tempDir();
   const repo = makeRepo();
   addProject(home, { name: 'alpha', paths: [repo] });
+  // Registration takes the store lock; start the test with no state directory.
+  rmSync(join(home, 'state'), { recursive: true, force: true });
   const ctx: Ctx = { home, cwd: repo, now: new Date(now), identity: { harness: 'claude-code', session: 'A', origin: 'agent-inferred' } };
   return { home, repo, ctx };
 }

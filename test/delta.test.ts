@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { brief } from '../src/commands/brief.js';
 import { delta, deltaCommand, renderDelta } from '../src/commands/delta.js';
@@ -15,6 +15,8 @@ function world() {
   const home = tempDir();
   const repo = makeRepo();
   addProject(home, { name: 'alpha', paths: [repo] });
+  // Registration takes the store lock; start the test with no state directory.
+  rmSync(join(home, 'state'), { recursive: true, force: true });
   const as = (session: string | null, harness: Ctx['identity']['harness'], cwd = repo): Ctx => ({
     home,
     cwd,
