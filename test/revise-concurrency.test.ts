@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import type { Kind, Status } from '../src/entry.js';
 import { readLogSince } from '../src/log.js';
+import { addProject, listProjects } from '../src/projects.js';
 import type { RunResult } from '../src/result.js';
 import { findEntry, listEntries, readRevision, writeEntry } from '../src/store.js';
 import { requireBuild, sampleEntry, tempDir } from './helpers.js';
@@ -171,6 +172,34 @@ describe('concurrent revision writers', () => {
       ]);
       expect(listEntries(home)).toHaveLength(2);
       expect(findEntry(home, original.id).scope).toBe('machine');
+      expect(existsSync(join(home, 'state', 'revision.lock'))).toBe(false);
+    } finally {
+      await stopWriters(releaseFile, [first, second]);
+    }
+  }, 10_000);
+
+  it('makes lb project add wait for a concurrent path removal before merging', async () => {
+    const home = tempDir();
+    const kept = join(home, 'kept');
+    const dropped = join(home, 'dropped');
+    const added = join(home, 'added');
+    const remotes = ['https://example.test/alpha'];
+    addProject(home, { name: 'alpha', paths: [kept, dropped], remotes });
+    const releaseFile = join(tempDir(), 'release-first');
+    const first = writer(home, releaseFile);
+    const second = writer(home, releaseFile);
+    try {
+      await Promise.all([first.ready, second.ready]);
+      first.child.send({ pause: 'write', args: ['project', 'remove', 'alpha', '--path', dropped, ...actor('removal')] });
+      await first.sampled; // Removal holds the lock but has not replaced project.md yet.
+      second.child.send({ pause: false, args: ['project', 'add', 'alpha', '--path', added] });
+      await second.started;
+      expect(await Promise.race([second.done.then(() => 'finished'), setTimeout(1000, 'waiting')])).toBe('waiting');
+      writeFileSync(releaseFile, 'go');
+      const results = await Promise.all([first.done, second.done]);
+      expect(results.map(({ result }) => result.code), first.stderr() + second.stderr()).toEqual([0, 0]);
+      expect(results.map(({ result }) => result.stderr)).toEqual(['', '']);
+      expect(listProjects(home)).toEqual([{ name: 'alpha', paths: [kept, added], remotes }]);
       expect(existsSync(join(home, 'state', 'revision.lock'))).toBe(false);
     } finally {
       await stopWriters(releaseFile, [first, second]);

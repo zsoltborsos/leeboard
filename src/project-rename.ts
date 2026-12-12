@@ -4,7 +4,7 @@ import { changeStore } from './change.js';
 import type { Ctx } from './context.js';
 import { PROJECT_NAME, projectScope } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
-import { addProject, listProjects, type Project } from './projects.js';
+import { listProjects, type Project, writeProject } from './projects.js';
 import { listEntriesWithDiagnostics, projectDir } from './store.js';
 
 /**
@@ -36,11 +36,14 @@ export function renameProject(ctx: Ctx, from: string, to: string, path?: string)
       store.save(moved, 'updated', { previousScope });
     }
 
-    const renamed = addProject(ctx.home, {
+    const paths = path === undefined ? old.paths : [path, ...old.paths];
+    if (paths.length === 0) fail('a project needs at least one --path');
+    const renamed: Project = {
       name: to,
-      paths: path === undefined ? old.paths : [resolve(path), ...old.paths],
-      remotes: old.remotes,
-    });
+      paths: [...new Set(paths.map((p) => resolve(p)))],
+      remotes: [...new Set(old.remotes)],
+    };
+    writeProject(ctx.home, renamed);
     const oldDir = projectDir(ctx.home, from);
     const entriesDir = join(oldDir, 'entries');
     if (existsSync(entriesDir) && readdirSync(entriesDir).some((name) => name.endsWith('.md'))) {

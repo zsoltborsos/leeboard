@@ -3,7 +3,7 @@ import { join, resolve, sep } from 'node:path';
 import { formatFrontmatter, parseFrontmatter, PROJECT_NAME } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 import { findRepo, git, type GitRepo } from './git.js';
-import { projectDir, projectNames, writeFileAtomic } from './store.js';
+import { projectDir, projectNames, withRevisionLock, writeFileAtomic } from './store.js';
 
 export interface Project {
   name: string;
@@ -25,6 +25,11 @@ function readProject(file: string): Project | null {
   }
 }
 
+/** Write a project's `project.md` as given. The caller holds the store lock. */
+export function writeProject(home: string, project: Project): void {
+  writeFileAtomic(projectFile(home, project.name), formatFrontmatter(project, ''));
+}
+
 const union = (a: string[], b: string[] = []) => [...new Set([...a, ...b])];
 
 /** Register a project, or add paths/remotes to an existing one. */
@@ -34,14 +39,16 @@ export function addProject(
 ): Project {
   if (!PROJECT_NAME.test(input.name)) throw new LeeboardError(`invalid project name '${input.name}'`, EXIT.USAGE);
   if (input.paths.length === 0) throw new LeeboardError('a project needs at least one --path', EXIT.USAGE);
-  const existing = readProject(projectFile(home, input.name));
-  const project: Project = {
-    name: input.name,
-    paths: union(existing?.paths ?? [], input.paths.map((p) => resolve(p))),
-    remotes: union(existing?.remotes ?? [], input.remotes),
-  };
-  writeFileAtomic(projectFile(home, input.name), formatFrontmatter(project, ''));
-  return project;
+  return withRevisionLock(home, () => {
+    const existing = readProject(projectFile(home, input.name));
+    const project: Project = {
+      name: input.name,
+      paths: union(existing?.paths ?? [], input.paths.map((p) => resolve(p))),
+      remotes: union(existing?.remotes ?? [], input.remotes),
+    };
+    writeProject(home, project);
+    return project;
+  });
 }
 
 export function listProjects(home: string): Project[] {
