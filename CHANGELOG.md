@@ -22,6 +22,9 @@ First public release.
 - `lb ack` and `lb close` accept `--note <text>` to record the outcome in the entry body.
 - A flag the command does not take exits 1 (`--<flag> does not apply to 'lb <command>'`)
   instead of being ignored.
+- Harness `external`, for a tool writing on behalf of an outside person: it may create
+  requests only, never `user-stated` (exit 6 otherwise), and is filtered like any other
+  harness by `lb list --harness external --session <key>`.
 - `lb project rename` is refused to Bosun and Helmraiser (exit 6), before any entries or
   project metadata are changed.
 - Identity falls back to `CLAUDE_CODE_SESSION_ID` (`claude-code`) or `PI_SESSION_ID`

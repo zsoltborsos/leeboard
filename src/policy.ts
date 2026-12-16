@@ -9,14 +9,16 @@ export type PolicyAction =
   | { action: EntryAction; entry: PolicyEntry }
   | { action: 'purge' | 'project-remove' | 'project-rename' };
 
-const OWNER_ONLY_HARNESS_DENY: readonly Harness[] = ['bosun', 'helmraiser'];
+const OWNER_ONLY_HARNESS_DENY: readonly Harness[] = ['bosun', 'helmraiser', 'external'];
 const UNATTENDED_RUNNERS: readonly Harness[] = ['helmraiser'];
 const OWNER_REVIEW: readonly Harness[] = ['claude-code', 'pi', 'funkyoctopus', 'user'];
 
 /**
  * Helmraiser may not create or touch holds or grants, and may only revoke, supersede or
  * revise entries written by its own non-null session. Bosun may not revoke user-stated
- * entries. Bosun and Helmraiser may not purge entries, remove projects or rename projects.
+ * entries. An external author (a tool writing for an outside person) may only create
+ * requests, never user-stated. Bosun, Helmraiser and external authors may not purge
+ * entries, remove projects or rename projects.
  * Callers still validate applicability and perform changes.
  */
 export function requirePermission(identity: Author, request: PolicyAction): void {
@@ -31,6 +33,7 @@ export function requirePermission(identity: Author, request: PolicyAction): void
   }
 
   const { action, entry } = request;
+  if (identity.harness === 'external') requireExternalPermission(identity, action, entry);
   const protectedKind = entry.kind === 'hold' || entry.kind === 'grant';
   const unattendedRunner = identity.harness !== null && UNATTENDED_RUNNERS.includes(identity.harness);
   if (action === 'create') {
@@ -58,6 +61,15 @@ export function requirePermission(identity: Author, request: PolicyAction): void
       EXIT.NOT_PERMITTED,
     );
   }
+}
+
+function requireExternalPermission(identity: Author, action: EntryAction, entry: PolicyEntry): void {
+  const refuse = (message: string) => {
+    throw new LeeboardError(`${message}; ask the owner or an interactive session`, EXIT.NOT_PERMITTED);
+  };
+  if (action !== 'create') refuse(`cannot ${action} ${entry.id}: external authors may only create requests`);
+  if (entry.kind !== 'request') refuse(`external authors may only create requests, not a ${entry.kind}`);
+  if (identity.origin === 'user-stated') refuse('external authors may not write user-stated entries');
 }
 
 /** Anonymous and unattended callers do not see the owner's review digest. */

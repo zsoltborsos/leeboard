@@ -122,7 +122,7 @@ describe('purge command results', () => {
       code: 1, out: '', err: `lb: ${usage}\n`,
     });
     expect(await lb(ctx.home, ['purge', entry.id, '--harness', 'nobody'])).toEqual({
-      code: 1, out: '', err: "lb: unknown harness 'nobody' (use claude-code, pi, helmraiser, funkyoctopus, bosun, user)\n",
+      code: 1, out: '', err: "lb: unknown harness 'nobody' (use claude-code, pi, helmraiser, funkyoctopus, bosun, user, external)\n",
     });
     expect(existsSync(entryPath(ctx.home, entry.scope, entry.id))).toBe(true);
     expect(readFileSync(join(ctx.home, 'log.jsonl'))).toEqual(log);

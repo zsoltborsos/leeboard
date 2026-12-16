@@ -188,7 +188,7 @@ use any tag your gates agree on. The identity variables above are the ones Claud
 Pi provide to their agents; you can also export `LEEBOARD_HARNESS` and `LEEBOARD_SESSION`
 instead of passing flags. With neither, `lb` falls back to `CLAUDE_CODE_SESSION_ID` or
 `PI_SESSION_ID`, so a write without flags is still attributed (not when both are set). The harness names Leeboard knows are `claude-code`, `pi`,
-`helmraiser`, `funkyoctopus`, `bosun` and `user`. Any other name is refused (exit 1);
+`helmraiser`, `funkyoctopus`, `bosun`, `user` and `external`. Any other name is refused (exit 1);
 from another tool, omit `--harness` and pass only `--session`.
 
 ### 2. Claude Code hooks
@@ -276,6 +276,15 @@ or revise other entries only if their own session wrote them (exit 6 otherwise).
 `lb check --blocks <tag> --cwd <worktree>` and render `lb brief --cwd <worktree>` into
 each worker's directive. Helmraiser, a sibling project, is such a runner: it runs tasks
 unattended over `pi`. Section 9.3 of [docs/design.md](docs/design.md) has the details.
+
+### External authors
+
+A tool that writes on behalf of people who are neither agents nor the owner, such as a job
+that turns web-form submissions into requests, sets `LEEBOARD_HARNESS=external` and a
+stable `LEEBOARD_SESSION` per submission (for example `site:<project>#<n>`). It may create
+requests only, never with `--origin user-stated` (exit 6 otherwise). `lb review` shows
+what it wrote, and `lb list --harness external --session <key>` tells the tool whether a
+submission is already in the store.
 
 ## Bosun, the librarian
 

@@ -107,7 +107,7 @@ lets a scan select files by name alone. Every command accepts a unique prefix of
 or its four-character hash when no id starts with it.
 
 `author.harness` is one of `claude-code`, `pi`, `helmraiser`, `funkyoctopus`, `bosun`,
-`user`, or null. `author.origin` is `user-stated` (the owner's own words),
+`user`, `external` (a tool writing for an outside person, section 4.2), or null. `author.origin` is `user-stated` (the owner's own words),
 `agent-inferred` (the default) or `mirrored` (copied from a Claude memory note that is
 not the owner's words). `user-stated` wins over `agent-inferred` when entries conflict.
 
@@ -194,6 +194,7 @@ agents that write freely still never delete.
 | Actor | Restriction |
 |---|---|
 | Unattended runner (`helmraiser`) | Cannot purge, remove projects or rename projects (exit 6). Cannot create a hold or grant (exit 6). Cannot release, revoke, supersede or revise a hold or grant. May revoke, supersede or revise another entry only if its own session wrote it. May write handoffs and requests, ack, reply and close. |
+| External author (`external`) | A tool writing for an outside person, such as a job that turns web-form submissions into requests. May create requests and nothing else: no other kind, no lifecycle action, no purge or project change (exit 6). Its origin can never be `user-stated` (exit 6), so an outsider's words never win a conflict. Use a stable `--session` key (for example `site:<project>#<n>`) so `lb list --harness external --session <key>` finds what it already wrote. |
 | Bosun | Cannot revoke a `user-stated` entry (exit 6). It may revise or supersede one while preserving the owner's meaning, or flag it in its report. Cannot purge, remove projects or rename projects (exit 6). |
 | Everyone else | None beyond the entry's own state (section 4.1). |
 

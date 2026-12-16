@@ -34,7 +34,7 @@ export const STATUSES = ['active', 'released', 'revoked', 'superseded', 'done', 
 export type Status = (typeof STATUSES)[number];
 export type DisplayStatus = Status | 'lapsed';
 
-export const HARNESSES = ['claude-code', 'pi', 'helmraiser', 'funkyoctopus', 'bosun', 'user'] as const;
+export const HARNESSES = ['claude-code', 'pi', 'helmraiser', 'funkyoctopus', 'bosun', 'user', 'external'] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 export const ORIGINS = ['user-stated', 'agent-inferred', 'mirrored'] as const;

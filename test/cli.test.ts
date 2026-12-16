@@ -998,3 +998,42 @@ describe('the built CLI (spawned)', () => {
     expect(run.stdout).toContain('lb brief');
   });
 });
+
+describe('external authors through the CLI', () => {
+  const site = { LEEBOARD_HARNESS: 'external', LEEBOARD_SESSION: 'site:demo#7' };
+
+  it('creates a request that review shows and list finds by harness and session key', async () => {
+    const home = tempDir('lb-home-');
+    const created = await lb(home, ['request', '--title', 'Add a dark mode', '--to', 'harness:user', '--scope', 'global'], { env: site });
+    expect(created.code).toBe(0);
+    const id = idOf(created);
+    expect((await lb(home, ['show', id])).out).toMatch(/harness: external\n {2}session: site:demo#7\n {2}origin: agent-inferred/);
+
+    const listed = await lb(home, ['list', '--json', '--harness', 'external', '--session', 'site:demo#7']);
+    expect((JSON.parse(listed.out) as { id: string }[]).map((entry) => entry.id)).toEqual([id]);
+    expect(JSON.parse((await lb(home, ['list', '--json', '--harness', 'external', '--session', 'site:demo#8'])).out)).toEqual([]);
+
+    const reviewed = await lb(home, ['review'], { env: sessionA });
+    expect(reviewed.out).toContain(`[${id}] request global: Add a dark mode (external/site:dem, agent-inferred)\n`);
+  });
+
+  it('refuses user-stated entries, other kinds and lifecycle actions, writing nothing', async () => {
+    const home = tempDir('lb-home-');
+    const own = idOf(await lb(home, ['request', '--title', 'Own', '--to', 'harness:user', '--scope', 'global'], { env: site }));
+    const before = readFileSync(join(home, 'log.jsonl'), 'utf8');
+    const refusals = [
+      ['request', '--title', 'Claimed', '--to', 'harness:user', '--origin', 'user-stated'],
+      ['add', 'rule', '--title', 'A rule'],
+      ['handoff', '--title', 'A handoff', '--to', 'any'],
+      ['reply', own, '--body', 'more'],
+      ['close', own],
+      ['revoke', own, '--reason', 'why'],
+    ];
+    for (const args of refusals) {
+      const result = await lb(home, args, { env: site });
+      expect(result.code, args.join(' ')).toBe(6);
+      expect(result.err).toMatch(/^lb: .*external authors .*; ask the owner or an interactive session\n$/);
+    }
+    expect(readFileSync(join(home, 'log.jsonl'), 'utf8')).toBe(before);
+  });
+});

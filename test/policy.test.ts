@@ -3,7 +3,7 @@ import type { Author, Harness, Kind, Origin } from '../src/entry.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
 import { type EntryAction, type PolicyAction, requirePermission, showsOwnerReview } from '../src/policy.js';
 
-const harnesses = ['claude-code', 'pi', 'funkyoctopus', 'user', 'bosun', 'helmraiser', null] as const;
+const harnesses = ['claude-code', 'pi', 'funkyoctopus', 'user', 'bosun', 'helmraiser', 'external', null] as const;
 const ordinary = ['rule', 'reference', 'handoff', 'request'] as const;
 const protectedKinds = ['hold', 'grant'] as const;
 const edits = ['revoke', 'supersede', 'revise'] as const;
@@ -42,7 +42,7 @@ function entryRow(
 
 // Only refused harnesses are listed; all others (including no harness) are allowed.
 // Expectations are data, independent of the production permission rules.
-const cases: Row[] = [
+const baseCases: Row[] = [
   ...ordinary.map((kind) => entryRow('ordinary creation', 'create', kind, allowed)),
   ...protectedKinds.map((kind) => entryRow('protected creation', 'create', kind, {
     helmraiser: `Unattended runner workers (Helmraiser) cannot create a ${kind}; ask the owner or an interactive session (write a request instead)`,
@@ -101,6 +101,33 @@ const cases: Row[] = [
   } },
 ];
 
+// An external author may create a request and nothing else.
+function externalRefusal({ request }: Row): string | undefined {
+  if (!('entry' in request)) {
+    const operation = { purge: 'purge entries', 'project-remove': 'remove projects', 'project-rename': 'rename projects' }[request.action];
+    return `external may not ${operation}; ask the owner or an interactive session`;
+  }
+  const { action, entry } = request;
+  if (action === 'create') {
+    return entry.kind === 'request'
+      ? undefined
+      : `external authors may only create requests, not a ${entry.kind}; ask the owner or an interactive session`;
+  }
+  return `cannot ${action} ${entry.id}: external authors may only create requests; ask the owner or an interactive session`;
+}
+
+const cases: Row[] = [
+  ...baseCases.map((row) => {
+    const refusal = externalRefusal(row);
+    return refusal === undefined ? row : { ...row, expected: { ...row.expected, external: refusal } };
+  }),
+  {
+    ...entryRow('user-stated request creation', 'create', 'request', {
+      external: 'external authors may not write user-stated entries; ask the owner or an interactive session',
+    }, { actorOrigin: 'user-stated' }),
+  },
+];
+
 describe.each(harnesses)('actor policy: harness %s', (harness) => {
   it.each(cases)('$name', ({ request, expected, session, sameHarness, actorOrigin }) => {
     const identity: Author = { harness, session: session === undefined ? 'own' : session, origin: actorOrigin ?? 'mirrored' };
@@ -137,6 +164,7 @@ it.each<{ harness: Harness | null; expected: boolean }>([
   { harness: 'user', expected: true },
   { harness: 'bosun', expected: false },
   { harness: 'helmraiser', expected: false },
+  { harness: 'external', expected: false },
   { harness: null, expected: false },
 ])('owner review visibility: harness $harness', ({ harness, expected }) => {
   const identity: Author = { harness, session: 'own', origin: 'mirrored' };
