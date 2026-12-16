@@ -1,25 +1,43 @@
 # Leeboard — Tasks
+<!-- state-files: 1 -->
+Next free ID: T3
 
 Only current, evidence-backed work belongs here. Remove completed tasks rather than
 keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-- Upload `docs/brand/leeboard-social.png` as the repository's social preview
-  (Settings → General; the API cannot set it).
-- Rerun the opt-in speed test on an idle machine:
-  `env -u CI LEEBOARD_PERF=1 npx vitest run test/perf.test.ts`. On 25 Nov `lb brief`
-  measured 372–412 ms against its 200 ms budget, on `main` and on a branch alike, with
-  a load average around 10 on 8 cores (bare `node -e 0` took 70–200 ms). If it still
-  fails when idle, find the commit that pushed it over. On 7 Dec, at load ~11, it measured
-  `brief` 587 ms and `check` ~250 ms: inconclusive. Run it only when the owner says the
-  machine is quiet. At the same time, watch `test/cli.test.ts` "the built CLI (spawned)
-  … exits with the code of the command": it hit its 5 s timeout once at load ~15 on
-  10 Dec and passed on rerun.
+### T1 Set the repository's social preview image
+- Status: waiting
+- Updated: 2026-12-16
+- Summary: The project's preview image still has to be uploaded on GitHub by the owner.
+
+**Evidence:** `docs/brand/leeboard-social.png` exists, but GitHub's API cannot set a
+social preview; it has to be uploaded under Settings → General.
+
+**Acceptance:** a link to the repository shows `leeboard-social.png` as its preview.
+
+### T2 Rerun the opt-in speed test on an idle machine
+- Status: waiting
+- Updated: 2026-12-16
+- Summary: Check that Leeboard's session-start summary is still fast enough, once the test machine is quiet.
+
+**Evidence:** on 25 Nov `lb brief` measured 372–412 ms against its 200 ms budget, on
+`main` and on a branch alike, on a heavily loaded machine (bare `node -e 0` took
+70–200 ms). On 7 Dec, again under heavy load, it measured `brief` 587 ms and `check`
+~250 ms: inconclusive. Timing under load proves nothing, so the run waits for the owner
+to say the machine is quiet. Run it with
+`env -u CI LEEBOARD_PERF=1 npx vitest run test/perf.test.ts`. At the same time, watch
+`test/cli.test.ts` "the built CLI (spawned) … exits with the code of the command": it
+hit its 5 s timeout once under heavy load on 10 Dec and passed on rerun.
+
+**Acceptance:** the perf tests pass on an idle machine, or the commit that pushed
+`brief` over its budget is found and fixed.
 
 ## Later
 
-From the 11 Dec architecture review, checked again on 12 Dec and not worth doing now:
+Not tasks: ideas from the 11 Dec architecture review, checked again on 12 Dec and not
+worth doing now.
 
 - One context type for every command (lazy identity, clock and stdin as fields). Per-command
   flags already landed; the `() => Ctx` thunks are deliberate (validate before identity).

@@ -1,6 +1,16 @@
 # Leeboard — Current State
+<!-- state-files: 1 -->
+As of: 2026-12-16 (main @ fbbfa35)
 
+## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
+Agents share one store of small notes (rules, grants, holds, references, handoffs,
+requests) through the `lb` command, and read a short brief of them at session start.
+Holds can block a push, merge or deploy; `lb check` reports them before the action.
+Bosun, the librarian, expires old entries daily and can run an LLM pass to tidy the store.
+Unattended runners and tools writing for outside people have restricted permissions.
+All gates pass. Open work: the repository's social preview image (owner) and a speed
+recheck on an idle machine (see `TASKS.md`).
 
 ## What works
 
@@ -80,9 +90,9 @@ Leeboard 0.1.0 is feature-complete for its first public release and not yet tagg
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,638 tests pass, including identity/validation ordering and
+Build, typecheck and all 1,809 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,636 tests, 2 skipped). `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(1,807 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two

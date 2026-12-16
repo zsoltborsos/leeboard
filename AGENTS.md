@@ -32,6 +32,14 @@ Current state and next moves: [CURRENT_STATE.md](CURRENT_STATE.md) and [TASKS.md
 - **Empty output is correct output.** `delta` with nothing new prints nothing.
 - **No speculative features.** Build what the current task in `TASKS.md` asks for.
 
+`TASKS.md` and `CURRENT_STATE.md` carry a `<!-- state-files: 1 -->` line and fixed fields,
+so tools can read them. A task is a heading that starts with its ID, with `Status`
+(`next`, `doing`, `blocked` or `waiting`), `Updated` (`YYYY-MM-DD`), an optional
+one-sentence `Summary`, then `**Evidence:**` and `**Acceptance:**`; a heading with child
+tasks is a group and needs none. Give a new task the `Next free ID` and raise that line;
+delete a task in the commit that finishes it. `CURRENT_STATE.md` keeps its `As of:` line
+and a `## Summary` of at most 15 lines current.
+
 ## Build and test
 
 ```bash
