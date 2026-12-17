@@ -399,16 +399,24 @@ the agent fetch anything else when it judges it useful.
 | Whenever the agent judges it useful | Full entry text, search, what changed since its brief | `lb show`, `lb search`, `lb delta` |
 | Learning something that passes the admission test | A new entry | The agent, guided by the `memory` skill |
 
-**The brief** is Markdown of at most 8,000 characters. It names the project (or says none
-is registered, with the registration command) and lists active entries as one line each
-with ids: holds first (a hold untouched for seven days is marked), then grants, rules and
-references, then the inbox of handoffs and requests addressed to this project, session,
-harness or `any`. Then it points at `TASKS.md` and `CURRENT_STATE.md` in the repository,
-with the date each was last committed and the number of commits since. In sessions of
+**The brief** names the project (or says none is registered, with the registration
+command) and lists active entries as one Markdown line each: holds first (a hold
+untouched for seven days is marked), then grants, rules and references, then the inbox
+of handoffs and requests addressed to this project, session, harness or `any`. Entry
+lines use four-character IDs such as `[abcd]`, falling back to the full ID when the
+hash would not resolve uniquely to that entry. The lookup checks filenames, not file
+contents, across all store scopes and statuses. `lb brief --json` keeps full IDs.
+
+Then the brief points at `TASKS.md` and `CURRENT_STATE.md` in the repository, with the
+date each was last committed and the number of commits since. In sessions of
 `claude-code`, `pi`, `funkyoctopus` or `user` it adds one line when the owner has
 unreviewed changes. If entry files cannot be parsed it ends with a count and the pointer
-`lb bosun --quick`. When the text is too long the longest section is trimmed and ends
-with `… N more — lb list`; the unreadable-files warning is always kept.
+`lb bosun --quick`.
+
+To fit the 12,000-character budget, the brief trims only grants, rules and references,
+longest section first. Each trimmed section ends with `… N more — lb list`, even when
+all its entries were omitted. Holds, inbox items, repo-state lines and the footers are
+never trimmed to fit; the brief can exceed the budget when there is nothing left to trim.
 
 A brief with a session id moves that session's `delta` cursor to the end of the log.
 Passing no session id (as a sub-agent brief should) leaves every cursor alone.

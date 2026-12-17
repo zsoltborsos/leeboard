@@ -12,8 +12,10 @@ librarian, Bosun, keeps the store small and current.
 - **Explicit, not extracted.** Entries are short instructions an agent or the owner (you,
   the person whose store it is) wrote on purpose. There is no transcript mining, embedding or per-turn recall.
 - **Small on purpose.** An entry must change what an agent does, be unreadable from the
-  repo at the moment it is needed, and have an end condition. The brief lists one line per
-  entry and stays under 8,000 characters.
+  repo at the moment it is needed, and have an end condition. The brief shows one line per
+  entry, using four-character IDs unless a full ID is needed to avoid ambiguity. It trims
+  only grants, rules and references to fit a 12,000-character budget; holds, the inbox and
+  repo state stay visible even if the brief goes over budget.
 - **Coordination, not just memory.** A hold ("no deploys while the migration runs") can
   block an action: gates run `lb check --blocks deploy` and stop on exit 3.
 - **Plain files.** One markdown file per entry, in a git repository you own. Nothing

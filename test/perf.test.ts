@@ -84,11 +84,11 @@ describe('a store of 300 entries', () => {
     expect(new Set(entries.map((entry) => entry.scope)).size).toBe(4);
   });
 
-  it('keeps the brief under 8,000 characters', () => {
+  it('keeps the brief at or under 12,000 characters', () => {
     const { lb } = world();
     const result = lb('brief');
     expect(result.status).toBe(0);
-    expect(result.stdout.length).toBeLessThanOrEqual(8000);
+    expect(result.stdout.length).toBeLessThanOrEqual(12_000);
     expect(result.stdout).toMatch(/… \d+ more — lb list/);
     expect(result.stdout).toContain('## Holds');
     expect(result.stdout).toContain('## Inbox');

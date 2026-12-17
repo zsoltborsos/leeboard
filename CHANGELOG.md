@@ -30,8 +30,8 @@ First public release.
 - Identity falls back to `CLAUDE_CODE_SESSION_ID` (`claude-code`) or `PI_SESSION_ID`
   (`pi`) when neither flags nor `LEEBOARD_HARNESS`/`LEEBOARD_SESSION` give one.
 - `lb --version` (alias `-v`) prints the installed package version.
-- `lb brief`, a session-start orientation of at most 8,000 characters, and `lb delta`,
-  what other sessions changed since this session's brief.
+- `lb brief`, a session-start orientation, and `lb delta`, what other sessions changed
+  since this session's brief.
 - `lb check --blocks <tag>`, a gate that exits 3 while an active hold blocks the tag.
 - `lb purge <id>…` and `lb purge --closed [--days <n>]`: delete entries for good, on the
   owner's word, logging one `purged` line. Bosun and unattended runners cannot purge.
@@ -65,3 +65,8 @@ First public release.
 - A systemd user timer for a daily Bosun pass that commits and pushes the store
   (`deploy/`).
 - The `memory` and `catchup` agent skills (`skills/`).
+
+### Changed
+
+- `lb brief` uses four-character IDs in text (full IDs when short IDs would be ambiguous)
+  and raises the budget to 12,000 characters without trimming holds, the inbox or repo state.
