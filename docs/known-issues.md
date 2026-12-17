@@ -93,3 +93,36 @@ reply timer together, or neither.
 routes, nor that `brief` and `review` are now loaded on demand. `decisionEvidence` in
 `src/bosun/apply-prompt.ts` matches entries by title, with a special case for one question
 phrasing ("keep or drop … rule?"), instead of relying on the full ids the questions cite.
+
+## KI-9 — Any Bosun pass can use an owner reply to revoke an entry, whatever the reply said
+- **Status:** open
+- **Severity:** medium
+- **Discovered:** 2026-12-17
+- **Updated:** 2026-12-17
+- **Summary:** The revoke exception checks that the cited decisions request names the entry and has a current owner reply, but not that the reply asked for the revoke, nor that the reply pass is the one revoking.
+
+`citesOwnerReply` in `src/policy.ts` accepts any logged, non-stale owner reply on a
+Bosun-authored request whose decisions name the entry. It does not check what the reply says,
+and it does not limit the exception to the reply-applying run. A daily full pass could cite the
+same request. Example: the questions ask "Keep or drop rule-ab12?", the owner replies "keep
+everything", and a Bosun pass that misreads the reply can still revoke `rule-ab12`. Likely
+fix: allow the exception only for `apply-` run sessions and only while the cited request is
+active, so a full or review pass cannot use it.
+
+## KI-10 — Edge cases in reply matching and publishing
+- **Status:** open
+- **Severity:** low
+- **Discovered:** 2026-12-17
+- **Updated:** 2026-12-17
+
+Owner replies are matched to lifecycle log events by timestamp, harness and session.
+- A reply heading with no matching log event is skipped, and an apply run that processes a
+  newer reply moves the watermark past it with no receipt.
+- Such a reply also does not stop the nightly review from closing the request with "No
+  decisions left".
+- A reply body that contains a column-zero `## Reply (…)` line is split into two replies; the
+  copied heading counts only if a log event with the same attribution exists.
+- When an apply run fails after its agent changed the store, `deploy/bosun-replies.sh` exits
+  without committing, so those changes reach the store's remote only with the next daily job.
+
+`lb reply` always logs the event, so the unmatched cases need a hand-edited or damaged store.
