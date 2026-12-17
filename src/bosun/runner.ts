@@ -17,6 +17,7 @@ export interface InvocationInput {
   /** The rendered prompt, as a file (pi) and as text (claude, codex). */
   promptFile: string;
   prompt: string;
+  kickoff?: string;
   home: string;
   session: string;
   env: NodeJS.ProcessEnv;
@@ -50,7 +51,7 @@ const SPECS = {
       args: [
         '-p', '--mode', 'json', '--no-session', '--no-context-files', '--no-skills', '--no-extensions',
         '--model', input.model, ...thinkingArgs(input, '--thinking'), '--tools', 'bash,read',
-        '--append-system-prompt', input.promptFile, KICKOFF,
+        '--append-system-prompt', input.promptFile, input.kickoff ?? KICKOFF,
       ],
       env,
       cwd: input.home,
@@ -76,7 +77,7 @@ const SPECS = {
         args: [
           '-p', '--output-format', 'stream-json', '--verbose', '--model', input.model, ...thinkingArgs(input, '--effort'),
           '--permission-mode', 'bypassPermissions', '--allowedTools', 'Bash,Read', '--tools', 'Bash,Read',
-          '--no-session-persistence', '--append-system-prompt', input.prompt, KICKOFF,
+          '--no-session-persistence', '--append-system-prompt', input.prompt, input.kickoff ?? KICKOFF,
         ],
         env,
         cwd: input.home,
@@ -87,7 +88,7 @@ const SPECS = {
   codex: {
     thinking: ['none', 'low', 'medium', 'high', 'xhigh'],
     invoke: (input, env) => {
-      const prompt = input.prompt + (input.prompt.endsWith('\n') ? '\n' : '\n\n') + KICKOFF;
+      const prompt = input.prompt + (input.prompt.endsWith('\n') ? '\n' : '\n\n') + (input.kickoff ?? KICKOFF);
       const size = Buffer.byteLength(prompt, 'utf8');
       if (size > SINGLE_ARG_PROMPT_LIMIT) {
         throw new LeeboardError(
@@ -126,15 +127,15 @@ function checkThinking(runner: Runner, thinking: string | undefined): void {
 }
 
 /**
- * Check what `bosun --full` was given for the runner, before anything is written: the runner
- * is known, the model is not blank, the thinking level suits the runner. Returns them cleaned.
+ * Check runner, model and thinking before anything is written. Returns the runner
+ * and trimmed model.
  */
-export function validateRunnerOptions(runner: string, model: string, thinking?: string): { runner: Runner; model: string } {
+export function validateRunnerOptions(runner: string, model: string, thinking?: string, mode: 'full' | 'review' = 'full'): { runner: Runner; model: string } {
   if (!(RUNNERS as readonly string[]).includes(runner)) {
-    throw new LeeboardError(`bosun --full needs --runner ${RUNNERS.join(' or ')}`, EXIT.USAGE);
+    throw new LeeboardError(`bosun --${mode} needs --runner ${RUNNERS.join(' or ')}`, EXIT.USAGE);
   }
   const trimmed = model.trim();
-  if (trimmed === '') throw new LeeboardError(NEEDS_MODEL, EXIT.USAGE);
+  if (trimmed === '') throw new LeeboardError(mode === 'full' ? NEEDS_MODEL : 'bosun --review needs --model <id>', EXIT.USAGE);
   checkThinking(runner as Runner, thinking);
   return { runner: runner as Runner, model: trimmed };
 }

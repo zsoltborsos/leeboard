@@ -32,6 +32,20 @@ function usageError(run: () => unknown): LeeboardError {
 }
 
 describe('runner invocation', () => {
+  it.each(RUNNERS)('places a custom review kickoff in the %s invocation', (runner) => {
+    const kickoff = 'Run the Bosun owner review now.';
+    const args = buildInvocation({ ...input, runner, kickoff }).args;
+    expect(args.at(-1)).toBe(runner === 'codex' ? `${input.prompt}\n\n${kickoff}` : kickoff);
+    expect(args.join(' ')).not.toContain(KICKOFF);
+  });
+
+  it('includes the custom kickoff in the Codex byte limit', () => {
+    const prompt = 'x'.repeat(SINGLE_ARG_PROMPT_LIMIT - 5);
+    expect(() => buildInvocation({ ...input, runner: 'codex', prompt, kickoff: '123' })).not.toThrow();
+    expect(usageError(() => buildInvocation({ ...input, runner: 'codex', prompt, kickoff: '1234' })).message)
+      .toMatch(/120001 bytes; codex.*limit 120000/);
+  });
+
   it('runs pi in print/json mode with no session, context files, skills or extensions, bash and read only', () => {
     const inv = buildInvocation({ ...input, runner: 'pi', thinking: 'high' });
     expect(inv.command).toBe('pi');
@@ -110,6 +124,17 @@ describe('runner invocation', () => {
 });
 
 describe('runner options', () => {
+  it('names review in runner and model diagnostics, reusing thinking validation', () => {
+    for (const runner of ['', 'other']) {
+      expect(usageError(() => validateRunnerOptions(runner, 'm', undefined, 'review')).message)
+        .toBe('bosun --review needs --runner pi or claude or codex');
+    }
+    expect(usageError(() => validateRunnerOptions('codex', '  ', undefined, 'review')).message)
+      .toBe('bosun --review needs --model <id>');
+    expect(usageError(() => validateRunnerOptions('codex', 'm', 'max', 'review')).message)
+      .toBe("--thinking 'max' is not a codex level (use none, low, medium, high, xhigh)");
+  });
+
   it('accepts a known runner, a model and a level the runner has, and trims the model', () => {
     expect(validateRunnerOptions('pi', ' some/model ', 'off')).toEqual({ runner: 'pi', model: 'some/model' });
     expect(validateRunnerOptions('claude', 'some/model')).toEqual({ runner: 'claude', model: 'some/model' });
