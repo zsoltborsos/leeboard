@@ -7,17 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T5 Record timing, trims, blocking holds and lookups in usage
-- Status: doing
-- Updated: 2026-12-17
-- Summary: Add timing, brief trims and blocking hold ids to usage records, and record `show` and `search`.
-
-**Evidence:** the usage log cannot say whether `brief` is fast in real use, how much it trims,
-which holds block, or how often entries are looked up. Helmraiser task
-`usage-timing-and-lookups`, after T4.
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T6 Add a codex runner to Bosun
 - Status: doing
 - Updated: 2026-12-17
