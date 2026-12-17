@@ -7,17 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T6 Add a codex runner to Bosun
-- Status: doing
-- Updated: 2026-12-17
-- Summary: Let Bosun's full pass and its trials run through `codex exec`.
-
-**Evidence:** the pass runs only through `pi` or `claude -p`; a Codex runner gives a fallback
-and lets trials compare Codex models. Helmraiser task `bosun-codex-runner`, after T5. A trial
-with a cheap Codex model follows once it lands.
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T7 Review the owner's backlog nightly
 - Status: doing
 - Updated: 2026-12-17
