@@ -337,7 +337,8 @@ describe('brief size', () => {
     const home = bulkStore(2, 0);
     const holds = ['- [0001] The hold that must survive — release: told', ...paddedHolds(home, 50)];
     put(home, { id: 'request-review-4000', kind: 'request', title: 'Review the change', to: 'session:B' });
-    const { text, entries } = renderBriefWithCount(brief(ctxFor(home, tempDir())), uniqueEntryIdsByHash(home));
+    const { text, entries, dropped } = renderBriefWithCount(brief(ctxFor(home, tempDir())), uniqueEntryIdsByHash(home));
+    expect(dropped).toBe(2);
 
     expect(text.length).toBeGreaterThan(12_000);
     const lines = text.split('\n');
@@ -376,7 +377,8 @@ describe('brief size', () => {
     const home = bulkStore(300, 0);
     const data = brief(ctxFor(home, tempDir()));
     const ids = uniqueEntryIdsByHash(home);
-    const { text, entries } = renderBriefWithCount(data, ids);
+    const { text, entries, dropped } = renderBriefWithCount(data, ids);
+    expect(dropped).toBe(301 - entries);
     expect(text).toBe(renderBrief(data, ids));
     expect(data.holds.length + data.rules.length).toBe(301);
     expect(entries).toBeGreaterThan(0);
@@ -394,7 +396,8 @@ describe('brief size', () => {
     put(home, { id: 'reference-one-0001', kind: 'reference', title: 'A reference' });
     put(home, { id: 'handoff-one-0001', kind: 'handoff', title: 'A handoff', to: 'any' });
 
-    const { text, entries } = renderBriefWithCount(brief(ctxFor(home, repo)), uniqueEntryIdsByHash(home));
+    const { text, entries, dropped } = renderBriefWithCount(brief(ctxFor(home, repo)), uniqueEntryIdsByHash(home));
+    expect(dropped).toBe(0);
     expect(text).toContain('- TASKS.md:');
     expect(entries).toBe(4);
     expect(entries).toBe((text.match(/^- \[/gm) ?? []).length);

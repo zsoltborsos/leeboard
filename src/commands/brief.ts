@@ -127,13 +127,13 @@ export function renderBrief(data: BriefData, idsByHash?: ReadonlyMap<string, str
 }
 
 /**
- * `renderBrief`, plus how many entries the text shows after trimming: entry lines only,
- * never headings, omission notices or repo-state lines.
+ * `renderBrief`, plus the numbers of entry lines shown and trimmed. Counts exclude
+ * headings, omission notices and repo-state lines.
  */
 export function renderBriefWithCount(
   data: BriefData,
   idsByHash?: ReadonlyMap<string, string | null>,
-): { text: string; entries: number } {
+): { text: string; entries: number; dropped: number } {
   const header = [`# Leeboard: ${data.project ? `project ${data.project}` : 'no registered project'}`];
   if (data.unregisteredRepo) {
     header.push(`This git repository is unregistered. Register it: lb project add <name> --path ${data.unregisteredRepo}`);
@@ -189,19 +189,23 @@ export function renderBriefWithCount(
 
   // Drop lines from the longest section until about the excess is freed, then measure again
   // (the "… N more" lines add a little back), rather than re-rendering after every line.
-  const entries = () => entrySections.reduce((total, section) => total + section.lines.length, 0);
+  const withCounts = (text: string) => ({
+    text,
+    entries: entrySections.reduce((total, section) => total + section.lines.length, 0),
+    dropped: entrySections.reduce((total, section) => total + section.dropped, 0),
+  });
   let text = render();
   while (text.length > MAX_CHARS) {
     let freed = 0;
     while (freed < text.length - MAX_CHARS) {
       const section = longest();
-      if (!section) return { text: render(), entries: entries() };
+      if (!section) return withCounts(render());
       freed += section.lines.pop()!.length + 1;
       section.dropped++;
     }
     text = render();
   }
-  return { text, entries: entries() };
+  return withCounts(text);
 }
 
 function describeRepoFile(file: RepoFileState): string {
