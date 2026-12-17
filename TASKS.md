@@ -1,11 +1,75 @@
 # Leeboard — Tasks
 <!-- state-files: 1 -->
-Next free ID: T3
+Next free ID: T9
 
 Only current, evidence-backed work belongs here. Remove completed tasks rather than
 keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
+
+### T3 Keep holds and the inbox in a full brief
+- Status: doing
+- Updated: 2026-12-17
+- Summary: Print short ids, never trim holds or the inbox, and raise the brief's cap to 12,000 characters.
+
+**Evidence:** on a real store the median brief is about 7,900 of its 8,000 characters, and the
+busiest project's brief omits most of its rules and some inbox items. Full ids take about a
+third of the text. Helmraiser task `brief-short-ids`.
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T4 Enforce holds inside lb
+- Status: doing
+- Updated: 2026-12-17
+- Summary: Add `lb guard <tag> -- <command>` and a git pre-push hook installer, so holds bind in every harness.
+
+**Evidence:** about 1 in 6 commands that paired `lb check` with a push or merge ignored the
+check's exit code (`lb check …; gh pr merge …`). Helmraiser task `lb-guard-and-pre-push`,
+after T3.
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T5 Record timing, trims, blocking holds and lookups in usage
+- Status: doing
+- Updated: 2026-12-17
+- Summary: Add timing, brief trims and blocking hold ids to usage records, and record `show` and `search`.
+
+**Evidence:** the usage log cannot say whether `brief` is fast in real use, how much it trims,
+which holds block, or how often entries are looked up. Helmraiser task
+`usage-timing-and-lookups`, after T4.
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T6 Add a codex runner to Bosun
+- Status: doing
+- Updated: 2026-12-17
+- Summary: Let Bosun's full pass and its trials run through `codex exec`.
+
+**Evidence:** the pass runs only through `pi` or `claude -p`; a Codex runner gives a fallback
+and lets trials compare Codex models. Helmraiser task `bosun-codex-runner`, after T5. A trial
+with a cheap Codex model follows once it lands.
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T7 Review the owner's backlog nightly
+- Status: doing
+- Updated: 2026-12-17
+- Summary: A nightly Bosun mode closes what is provably done and asks the owner at most five questions in one inbox request.
+
+**Evidence:** the owner's review backlog grows unread, and Bosun's daily report repeats the
+same stale holds and contradictions. Helmraiser task `bosun-owner-review`, after T6.
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T8 Apply the owner's replies within ten minutes
+- Status: doing
+- Updated: 2026-12-17
+- Summary: A cheap ten-minute timer applies the owner's answers to the decisions request.
+
+**Evidence:** answers should not wait a day, and a check that finds no new reply must start no
+agent. Helmraiser task `bosun-apply-replies`, after T7.
+
+**Acceptance:** the task's verify steps and every gate pass.
 
 ### T1 Set the repository's social preview image
 - Status: waiting
