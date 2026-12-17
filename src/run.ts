@@ -36,6 +36,9 @@ const USAGE = `Usage: lb <command> [options]
   lb bosun --full --runner <pi|claude|codex> --model <id> [--thinking <level>]
            [--memory-root <dir>] [--timeout <minutes>] [--if-changed] [--json]
                                           LLM maintenance pass
+  lb bosun --review --runner <pi|claude|codex> --model <id> [--thinking <level>]
+           --decisions-to <target> [--timeout <minutes>] [--json]
+                                          nightly owner review
   lb add <rule|reference|grant|hold|handoff|request> --title <t> [--body <text>|-] [--scope <s>]
   lb hold --title <t> --release <text> [--blocks a,b] [--until <date>]
   lb grant --title <t> --holder <who>
@@ -79,6 +82,8 @@ const OPTIONS = {
   version: { type: 'boolean', short: 'v' },
   quick: { type: 'boolean' },
   full: { type: 'boolean' },
+  review: { type: 'boolean' },
+  'decisions-to': { type: 'string' },
   'if-changed': { type: 'boolean' },
   'dry-run': { type: 'boolean' },
   all: { type: 'boolean' },
@@ -144,7 +149,7 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   guard: [],
   hooks: [],
   usage: ['since'],
-  bosun: ['quick', 'full', 'dry-run', 'runner', 'model', 'thinking', 'memory-root', 'timeout', 'if-changed'],
+  bosun: ['quick', 'full', 'review', 'decisions-to', 'dry-run', 'runner', 'model', 'thinking', 'memory-root', 'timeout', 'if-changed'],
   project: ['path', 'remote'],
 };
 
@@ -266,6 +271,8 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
     case 'bosun':
       return bosunCommand({ home, ctx, env, cwd }, {
         full: values.full,
+        review: values.review,
+        decisionsTo: values['decisions-to'],
         quick: values.quick,
         dryRun: values['dry-run'],
         runner: values.runner,

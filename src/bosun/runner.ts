@@ -37,7 +37,7 @@ interface RunnerSpec {
   /** The command line. `env` already carries the Leeboard identity; the runner may adjust it. */
   invoke(input: InvocationInput, env: NodeJS.ProcessEnv): Invocation;
   /** What the runner's own stream says about the run. */
-  parse(events: Json[]): RunFacts;
+  parse(events: Json[], preserveReport: boolean): RunFacts;
 }
 
 const thinkingArgs = (input: InvocationInput, flag: string): string[] =>
@@ -198,8 +198,14 @@ function textOf(content: unknown): string {
     .join('');
 }
 
+/** Review needs the original Markdown indentation and whitespace; full passes keep trimmed reports. */
+function reportText(text: string, preserve: boolean): string | null {
+  const trimmed = text.trim();
+  return trimmed === '' ? null : preserve ? text : trimmed;
+}
+
 /** pi `--mode json`: one `message_end` per assistant message carries provider, model, thinkingLevel and usage. */
-function parsePi(all: Json[]): RunFacts {
+function parsePi(all: Json[], preserveReport: boolean): RunFacts {
   const facts: RunFacts = { report: null, model: null, thinking: null, usage: null, costUsd: null, turns: 0, error: false, extra: {} };
   let aborted = false;
   let lastTurnFailed = false;
@@ -224,15 +230,14 @@ function parsePi(all: Json[]): RunFacts {
       facts.usage = total;
       if (typeof usage.cost?.total === 'number') facts.costUsd = (facts.costUsd ?? 0) + usage.cost.total;
     }
-    const text = textOf(message.content).trim();
-    facts.report = text === '' ? null : text;
+    facts.report = reportText(textOf(message.content), preserveReport);
   }
   facts.error = aborted || lastTurnFailed;
   return facts;
 }
 
 /** claude `stream-json`: `system/init` carries the model; the final `result` carries text, usage and cost. */
-function parseClaude(all: Json[]): RunFacts {
+function parseClaude(all: Json[], preserveReport: boolean): RunFacts {
   const facts: RunFacts = { report: null, model: null, thinking: null, usage: null, costUsd: null, turns: null, error: false, extra: {} };
   let lastText: string | null = null;
   let result: Json | null = null;
@@ -241,8 +246,7 @@ function parseClaude(all: Json[]): RunFacts {
       if (typeof event.model === 'string') facts.model = event.model;
       if (typeof event.apiKeySource === 'string') facts.extra.apiKeySource = event.apiKeySource;
     } else if (event.type === 'assistant') {
-      const text = textOf(event.message?.content).trim();
-      if (text !== '') lastText = text;
+      lastText = reportText(textOf(event.message?.content), preserveReport) ?? lastText;
     } else if (event.type === 'result') {
       result = event;
     }
@@ -252,7 +256,7 @@ function parseClaude(all: Json[]): RunFacts {
     facts.error = true;
     return facts;
   }
-  facts.report = typeof result.result === 'string' && result.result.trim() !== '' ? result.result.trim() : lastText;
+  facts.report = (typeof result.result === 'string' ? reportText(result.result, preserveReport) : null) ?? lastText;
   facts.error = result.is_error === true || result.subtype !== 'success';
   if (typeof result.num_turns === 'number') facts.turns = result.num_turns;
   if (typeof result.total_cost_usd === 'number') facts.costUsd = result.total_cost_usd;
@@ -272,13 +276,13 @@ function parseClaude(all: Json[]): RunFacts {
 }
 
 /** codex exec `--json`: completed items carry text; completed turns carry usage, with cached tokens included in input. */
-function parseCodex(all: Json[]): RunFacts {
+function parseCodex(all: Json[], preserveReport: boolean): RunFacts {
   const facts: RunFacts = { report: null, model: null, thinking: null, usage: null, costUsd: null, turns: 0, error: false, extra: {} };
   for (const event of all) {
     if (event.type === 'item.completed') {
       facts.turns!++;
       if (event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
-        facts.report = event.item.text.trim() || null;
+        facts.report = reportText(event.item.text, preserveReport);
       }
     } else if (event.type === 'turn.completed') {
       const usage = event.usage;
@@ -298,8 +302,8 @@ function parseCodex(all: Json[]): RunFacts {
   return facts;
 }
 
-export function parseStream(runner: Runner, text: string): RunFacts {
-  return SPECS[runner].parse(events(text));
+export function parseStream(runner: Runner, text: string, { preserveReport = false } = {}): RunFacts {
+  return SPECS[runner].parse(events(text), preserveReport);
 }
 
 export interface AgentExit {

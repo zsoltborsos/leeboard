@@ -27,11 +27,21 @@ export interface BosunReport {
 
 interface BosunFlags extends FullFlags {
   full?: boolean;
+  review?: boolean;
+  decisionsTo?: string;
   quick?: boolean;
   dryRun?: boolean;
 }
 
 export async function bosunCommand(context: FullContext, flags: BosunFlags): Promise<RunResult> {
+  if (flags.review) {
+    if (flags.full || flags.quick || flags.dryRun || flags.memoryRoot !== undefined || flags.ifChanged) {
+      throw usageError('bosun --review does not combine with --full, --quick, --dry-run, --memory-root or --if-changed');
+    }
+    const { bosunReviewCommand } = await import('./bosun-review.js');
+    return bosunReviewCommand(context, flags);
+  }
+  if (flags.decisionsTo !== undefined) throw usageError('--decisions-to requires bosun --review');
   if (flags.full) {
     if (flags.dryRun || flags.quick) throw usageError('bosun --full does not combine with --quick or --dry-run');
     // Loaded only here, so brief, delta and check never pay for the runner code.
