@@ -663,21 +663,18 @@ list. `state/bosun/owner-review.json` records the request id and the delivered r
 pre-agent log cutoff. If the pointer is missing or stale, Leeboard can recover a unique
 active request by its Bosun finish-session attribution, never by title. Explicit `none`
 closes the request only if it has no replies. Under the store lock, a finish with a
-cutoff older than the last delivery skips both the request and cursor updates. A
-store-local launch sequence breaks ties when the cutoffs are equal.
+cutoff lower than the last delivery's cutoff skips both the request and cursor updates.
+Errors reading the pointer other than a missing file stop the pass.
 
 After request delivery succeeds, the owner cursor advances only to the pre-agent log
 byte offset and does not move backwards. Later events, including the agent's actual
 closures, stay pending. Only request events from the deterministic `bosun` finish
 session are excluded from the owner digest; the inbox and session delivery are unchanged.
 A runner or report failure exits 1 without updating the request, pointer or cursor. It
-does not roll back lifecycle actions the agent already took. Before mutating the request,
-Leeboard records a delivery intent; if the request cannot be logged, it restores
-the request under the store lock. Otherwise the request log event proves delivery
-if publishing the pointer fails. If the pointer or cursor update fails after delivery
-is recorded, the command reports the delivery with a warning. The backlog stays pending
-until a later eligible review can update the cursor. The summary reports logged agent
-closures, delivered decisions and the request id (or `none`); `--json` returns the saved run record.
+does not roll back lifecycle actions the agent already took. A write failure during the
+finish also exits 1 without acknowledging the backlog; writes completed before the
+failure are not rolled back. The summary reports logged agent closures, delivered
+decisions and the request id (or `none`); `--json` returns the saved run record.
 
 ## 11. Owner review and measurement
 

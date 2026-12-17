@@ -1,5 +1,3 @@
-import { readFileSync, rmSync, truncateSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Ctx } from './context.js';
 import { assertNoCredentials } from './credentials.js';
 import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, projectScope, type RevisionBefore, type Status, timestamp } from './entry.js';
@@ -7,7 +5,7 @@ import { EXIT, LeeboardError } from './errors.js';
 import { type LogEvent, type LogLine, logChange } from './log.js';
 import { type EntryAction, type PolicyAction, requirePermission } from './policy.js';
 import { resolveProject } from './projects.js';
-import { appendRevision, createEntryFile, deleteEntryFiles, findEntry, listEntries, scopeDir, withRevisionLock, writeEntry, writeFileAtomic } from './store.js';
+import { appendRevision, createEntryFile, deleteEntryFiles, findEntry, listEntries, scopeDir, withRevisionLock, writeEntry } from './store.js';
 
 // Every change to a stored entry goes through this module. Creation is lock-free;
 // changeStore holds the lock for changes to existing entries and pairs writes with logging.
@@ -17,8 +15,6 @@ export interface StoreChange {
   entries(): Entry[];
   /** Find by id prefix (exit 4 when unknown or ambiguous). */
   find(idPrefix: string): Entry;
-  /** Create and log a new entry within this change. */
-  create(input: NewEntry): Entry;
   /** Atomic write, then its log line. */
   save(entry: Entry, event: LogEvent, options?: { previousScope?: string; revision?: LogLine['revision'] }): void;
   /** Revise and archive an active entry without reacquiring the lock. */
@@ -34,14 +30,11 @@ export interface StoreChange {
  * written on refusal), then hold the store lock for the synchronous `change` callback.
  * Use the StoreChange methods only within that callback. `validate`, if supplied,
  * runs after permission and before locking, and must not read or write entries.
- * `rollbackOnLogFailure` restores a newly created or saved entry if its log write fails.
  */
 export function changeStore<T>(
   ctx: Ctx,
   change: (store: StoreChange) => T,
-  { ownerAction, validate, rollbackOnLogFailure = false }: {
-    ownerAction?: Exclude<PolicyAction, { entry: unknown }>['action']; validate?: () => void; rollbackOnLogFailure?: boolean;
-  } = {},
+  { ownerAction, validate }: { ownerAction?: Exclude<PolicyAction, { entry: unknown }>['action']; validate?: () => void } = {},
 ): T {
   if (ownerAction !== undefined) requirePermission(ctx.identity, { action: ownerAction });
   validate?.();
@@ -49,12 +42,9 @@ export function changeStore<T>(
     const store: StoreChange = {
       entries: () => listEntries(ctx.home),
       find: (idPrefix) => findEntry(ctx.home, idPrefix),
-      create: (input) => create(ctx, input, rollbackOnLogFailure),
       save(entry, event, options) {
-        const { previousScope = entry.scope, revision } = options ?? {};
-        const rollback = rollbackOnLogFailure ? restoreEntry(ctx.home, entry, previousScope, revision) : undefined;
-        writeEntry(ctx.home, entry, previousScope);
-        logSavedEntry(ctx, entry, event, revision, rollback);
+        writeEntry(ctx.home, entry, options?.previousScope);
+        logChange(ctx, entry, event, options?.revision);
       },
       revise(idPrefix, input) {
         validateRevision(input);
@@ -71,32 +61,6 @@ export function changeStore<T>(
     };
     return change(store);
   });
-}
-
-const entryPath = (home: string, scope: string, id: string) => join(scopeDir(home, scope), `${id}.md`);
-
-function restoreEntry(home: string, entry: Entry, previousScope: string, revision?: LogLine['revision']): () => void {
-  const path = entryPath(home, previousScope, entry.id);
-  const before = readFileSync(path, 'utf8');
-  return () => {
-    writeFileAtomic(path, before);
-    if (previousScope !== entry.scope) rmSync(entryPath(home, entry.scope, entry.id));
-    // The lock is still held: only this failed revision's snapshot is beyond its offset.
-    if (revision) truncateSync(join(home, 'revisions', `${entry.id}.jsonl`), revision.offset);
-  };
-}
-
-function logSavedEntry(ctx: Ctx, entry: Entry, event: LogEvent, revision?: LogLine['revision'], rollback?: () => void): void {
-  try {
-    logChange(ctx, entry, event, revision);
-  } catch (error) {
-    try {
-      rollback?.();
-    } catch (restoreError) {
-      throw new AggregateError([error, restoreError], `could not log or restore ${entry.id}: ${error}; ${restoreError}`);
-    }
-    throw error;
-  }
 }
 
 type Action = EntryAction | 'expire';
@@ -238,10 +202,6 @@ function apply(ctx: Ctx, entry: Entry, action: Exclude<Action, 'create'>, text =
 
 /** Validate, reject credentials, then write the entry atomically and log it. */
 export function createEntry(ctx: Ctx, input: NewEntry): Entry {
-  return create(ctx, input, false);
-}
-
-function create(ctx: Ctx, input: NewEntry, rollbackOnLogFailure: boolean): Entry {
   checkFieldCredentials(input);
   if (!(KINDS as readonly string[]).includes(input.kind)) {
     throw usage(`unknown kind '${input.kind}' (use ${KINDS.join(', ')})`);
@@ -282,8 +242,7 @@ function create(ctx: Ctx, input: NewEntry, rollbackOnLogFailure: boolean): Entry
     written = createEntryFile(ctx.home, entry);
   }
   if (!written) throw new Error(`could not allocate a unique id for '${title}'`);
-  const rollback = rollbackOnLogFailure ? () => rmSync(entryPath(ctx.home, entry.scope, entry.id)) : undefined;
-  logSavedEntry(ctx, entry, 'created', undefined, rollback);
+  logChange(ctx, entry, 'created');
   return entry;
 }
 

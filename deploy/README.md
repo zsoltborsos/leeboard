@@ -1,7 +1,9 @@
 # Daily Bosun job
 
 Linux only: a systemd user timer runs Bosun once a day and then commits and pushes the store, so each
-day's changes, yours and Bosun's, are one reviewable commit. Read them with `lb review`.
+day's changes, yours and Bosun's, are one reviewable commit. A successful nightly review
+marks the preceding changes as seen in `lb review`; afterward, see the [saved Bosun reports](#logs)
+and the store's git history for those changes.
 
 Daily at 06:30, with a random delay of up to 10 minutes. `Persistent=true` makes the timer
 run a missed pass at the next opportunity, for example after the computer was off.

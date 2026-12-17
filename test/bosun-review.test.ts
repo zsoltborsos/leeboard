@@ -4,13 +4,11 @@ import { basename, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../src/entry.js';
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../src/bosun/review-prompt.js';
-import { finishOwnerReview, readOpenDecisionsRequest, reserveOwnerReviewOrder } from '../src/bosun/owner-decisions.js';
+import { finishOwnerReview, readOpenDecisionsRequest } from '../src/bosun/owner-decisions.js';
 import { createEntry, replyToRequest } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
 import { logSize, readLogSince, readReviewCursor, writeReviewCursor } from '../src/log.js';
-import * as log from '../src/log.js';
 import { findEntry, readRevision, scopeDir, writeEntry } from '../src/store.js';
-import * as store from '../src/store.js';
 import { CLI, fakeRunnerBin, requireBuild, sampleEntry, tempDir } from './helpers.js';
 
 function world() {
@@ -97,32 +95,32 @@ describe('deterministic finish', () => {
     createEntry(owner, { kind: 'rule', title: 'A rule' });
     const cutoff = logSize(home);
     const decisions = ask('Keep the rule?');
-    const result = finishOwnerReview(finish, 'project:leeboard', decisions, cutoff, 1);
+    const result = finishOwnerReview(finish, 'project:leeboard', decisions, cutoff);
     expect(result).toEqual({ requestId: expect.any(String), requestChanged: true });
     const id = result.requestId!;
     expect(findEntry(home, id)).toMatchObject({
       kind: 'request', scope: 'global', to: 'project:leeboard', status: 'active', author: finish.identity,
       title: 'Owner decisions (1)', body: '- Keep the rule?\n',
     });
-    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff, runOrder: 1 });
+    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff });
     expect(readReviewCursor(home)).toBe(cutoff);
     expect(readLogSince(home, cutoff).lines).toMatchObject([{ id, event: 'created' }]);
     const seen = logSize(home);
     writeReviewCursor(home, seen);
-    expect(finishOwnerReview(finish, 'any', decisions, cutoff, 2)).toEqual({ requestId: id, requestChanged: false });
+    expect(finishOwnerReview(finish, 'any', decisions, cutoff)).toEqual({ requestId: id, requestChanged: false });
     expect(logSize(home)).toBe(seen);
     expect(readReviewCursor(home)).toBe(seen);
   });
 
   it('does not let an older finish with no decisions close a newer request or change the cursor', () => {
     const { home, finish, pointer } = world();
-    const { requestId: id } = finishOwnerReview(finish, 'any', ask('Newer question?'), 200, 1);
+    const { requestId: id } = finishOwnerReview(finish, 'any', ask('Newer question?'), 200);
     const request = findEntry(home, id!);
     const files = [join(scopeDir(home, request.scope), `${id}.md`), pointer, join(home, 'state', 'review.json')];
     const snapshot = () => files.map((path) => readFileSync(path));
     const before = snapshot();
     const newerEnd = logSize(home);
-    expect(finishOwnerReview(finish, 'any', none, 100, 2)).toEqual({ requestId: id, requestChanged: false, superseded: true });
+    expect(finishOwnerReview(finish, 'any', none, 100)).toEqual({ requestId: id, requestChanged: false, superseded: true });
     expect(findEntry(home, id!)).toEqual(request);
     expect(request.status).toBe('active');
     expect(snapshot()).toEqual(before);
@@ -130,92 +128,16 @@ describe('deterministic finish', () => {
     expect(logSize(home)).toBe(newerEnd);
   });
 
-  it('does not let an older run at the same cutoff close a newer delivery', () => {
-    const { home, finish, pointer } = world();
-    const cutoff = logSize(home);
-    const newer = { ...finish, identity: { ...finish.identity, session: 'review-20261018T000000Z-abcdef13-finish' } };
-    const olderOrder = reserveOwnerReviewOrder(finish);
-    const newerOrder = reserveOwnerReviewOrder(newer);
-    expect(newerOrder).toBeGreaterThan(olderOrder);
-    expect(logSize(home)).toBe(cutoff);
-    const { requestId } = finishOwnerReview(newer, 'any', ask('Newer question?'), cutoff, newerOrder);
-    const request = findEntry(home, requestId!);
-    const before = readFileSync(pointer, 'utf8');
-    const end = logSize(home);
-    expect(finishOwnerReview(finish, 'any', none, cutoff, olderOrder)).toEqual({ requestId, requestChanged: false, superseded: true });
-    expect(findEntry(home, requestId!)).toEqual(request);
-    expect(request.status).toBe('active');
-    expect(readFileSync(pointer, 'utf8')).toBe(before);
-    expect(readReviewCursor(home)).toBe(cutoff);
-    expect(logSize(home)).toBe(end);
-  });
-
-  it.each(['create', 'revise', 'close'])('rolls back a %s if logging fails after the request write', (operation) => {
-    const { home, owner, finish, pointer } = world();
-    const { requestId } = operation === 'create'
-      ? { requestId: null }
-      : finishOwnerReview(finish, 'any', ask('Original question?'), 0, 1);
-    createEntry(owner, { kind: 'rule', title: 'Pending review' });
-    const cutoff = logSize(home);
-    const entryBytes = () => requestId === null ? null : readFileSync(join(scopeDir(home, 'global'), `${requestId}.md`), 'utf8');
-    const before = entryBytes();
-    const pointerBefore = requestId === null ? null : readFileSync(pointer, 'utf8');
-    const snapshot = store.listEntries(home);
-    const fail = vi.spyOn(log, 'logChange').mockImplementation(() => { throw new Error('log.jsonl is not writable'); });
-    try {
-      const decisions = operation === 'close' ? none : ask('New question?');
-      expect(() => finishOwnerReview(finish, 'any', decisions, cutoff, 2)).toThrow('log.jsonl is not writable');
-      expect(fail).toHaveBeenCalledOnce();
-    } finally {
-      fail.mockRestore();
-    }
-    expect(store.listEntries(home)).toEqual(snapshot);
-    expect(entryBytes()).toBe(before);
-    if (requestId) expect(readRevision(home, requestId, 0)).toBeNull();
-    expect(existsSync(pointer) ? readFileSync(pointer, 'utf8') : null).toBe(pointerBefore);
-    expect(readReviewCursor(home)).toBe(0);
-    expect(logSize(home)).toBe(cutoff);
-  });
-
-  it('recovers a logged delivery when publishing the pointer fails after mutation', () => {
-    const { home, owner, finish, pointer } = world();
-    createEntry(owner, { kind: 'rule', title: 'Pending review' });
-    const cutoff = logSize(home);
-    const questions = ask('Keep the rule?');
-    const write = store.writeFileAtomic;
-    const fault = vi.spyOn(store, 'writeFileAtomic').mockImplementation((path, text) => {
-      if (path === pointer && logSize(home) > cutoff) throw new Error('injected pointer failure after mutation');
-      write(path, text);
-    });
-    try {
-      expect(finishOwnerReview(finish, 'any', questions, cutoff, 2)).toMatchObject({
-        requestId: expect.any(String), requestChanged: true, warning: expect.stringContaining('injected pointer failure'),
-      });
-    } finally {
-      fault.mockRestore();
-    }
-    expect(readReviewCursor(home)).toBe(0);
-    const request = readOpenDecisionsRequest(home, finish.now)!;
-    expect(request).toMatchObject({ status: 'active', body: '- Keep the rule?\n' });
-    expect(finishOwnerReview(finish, 'any', none, cutoff, 1)).toEqual({ requestId: request.id, requestChanged: false, superseded: true });
-    expect(readReviewCursor(home)).toBe(0);
-    const end = logSize(home);
-    expect(finishOwnerReview(finish, 'any', questions, cutoff, 3)).toEqual({ requestId: request.id, requestChanged: false });
-    expect(logSize(home)).toBe(end);
-    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: request.id, cutoff, runOrder: 3 });
-    expect(readReviewCursor(home)).toBe(cutoff);
-  });
-
   it('rereads live replies on revision, retaining the entire tail and original target', () => {
     const { home, owner, finish } = world();
-    const { requestId: id } = finishOwnerReview(finish, 'any', ask('First question?'), 0, 1);
+    const { requestId: id } = finishOwnerReview(finish, 'any', ask('First question?'), 0);
     replyToRequest(owner, id!, 'First reply\n\nA second paragraph');
     const snapshot = readOpenDecisionsRequest(home, finish.now)!;
     const cutoff = logSize(home);
     const current = replyToRequest(owner, id!, 'Late reply');
     const tail = current.body.slice(current.body.indexOf('## Reply ('));
     expect(snapshot.body).not.toContain('Late reply');
-    expect(finishOwnerReview(finish, 'project:other', ask('New question?', 'Another?'), cutoff, 2))
+    expect(finishOwnerReview(finish, 'project:other', ask('New question?', 'Another?'), cutoff))
       .toEqual({ requestId: id, requestChanged: true });
     expect(findEntry(home, id!)).toMatchObject({
       to: 'any', title: 'Owner decisions (2)', body: `- New question?\n- Another?\n\n${tail}`,
@@ -223,7 +145,7 @@ describe('deterministic finish', () => {
     expect(readRevision(home, id!, 0)?.before.body).toBe(current.body);
     expect(readReviewCursor(home)).toBe(cutoff);
     expect(readLogSince(home, cutoff).lines).toMatchObject([{ event: 'updated' }, { event: 'revised' }]);
-    expect(finishOwnerReview(finish, 'any', none, logSize(home), 3)).toEqual({ requestId: id, requestChanged: false });
+    expect(finishOwnerReview(finish, 'any', none, logSize(home))).toEqual({ requestId: id, requestChanged: false });
     expect(findEntry(home, id!).status).toBe('active');
     expect(readReviewCursor(home)).toBe(logSize(home));
   });
@@ -233,24 +155,38 @@ describe('deterministic finish', () => {
     const unrelated = createEntry({ ...finish, identity: { ...finish.identity, session: 'bosun-20261018T000000Z' } }, {
       kind: 'request', title: 'Owner decisions (1)', to: 'any',
     });
-    const { requestId: id } = finishOwnerReview(finish, 'any', ask('Question?'), 0, 1);
+    const { requestId: id } = finishOwnerReview(finish, 'any', ask('Question?'), 0);
     const cutoff = logSize(home);
     rmSync(pointer);
     expect(readOpenDecisionsRequest(home, finish.now)?.id).toBe(id);
-    expect(finishOwnerReview(finish, 'any', none, cutoff, 2)).toEqual({ requestId: id, requestChanged: true });
-    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff, runOrder: 2 });
+    expect(finishOwnerReview(finish, 'any', none, cutoff)).toEqual({ requestId: id, requestChanged: true });
+    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff });
     expect(findEntry(home, id!)).toMatchObject({ status: 'done', body: expect.stringMatching(/\nNo decisions left\n$/) });
     expect(findEntry(home, unrelated.id)).toEqual(unrelated);
     expect(readReviewCursor(home)).toBe(cutoff);
     expect(readLogSince(home, cutoff).lines).toMatchObject([{ id, event: 'status', status: 'done' }]);
     const end = logSize(home);
-    expect(finishOwnerReview(finish, 'any', none, end, 3)).toEqual({ requestId: null, requestChanged: false });
-    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff: end, runOrder: 3 });
+    expect(finishOwnerReview(finish, 'any', none, end)).toEqual({ requestId: null, requestChanged: false });
+    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff: end });
+  });
+
+  it('does not treat an unreadable pointer as missing or change the active request', () => {
+    const { home, finish, pointer } = world();
+    const { requestId } = finishOwnerReview(finish, 'any', ask('Keep this question?'), 200);
+    const active = findEntry(home, requestId!);
+    const end = logSize(home);
+    rmSync(pointer);
+    mkdirSync(pointer); // Reading this path as a file fails with EISDIR.
+    expect(() => readOpenDecisionsRequest(home, finish.now)).toThrow(/EISDIR/);
+    expect(() => finishOwnerReview(finish, 'any', none, 100)).toThrow(/EISDIR/);
+    expect(findEntry(home, requestId!)).toEqual(active);
+    expect(readReviewCursor(home)).toBe(200);
+    expect(logSize(home)).toBe(end);
   });
 
   it('refuses ambiguous recovery without acknowledging anything, but accepts a valid pointer', () => {
     const { home, owner, finish, pointer } = world();
-    const { requestId: id } = finishOwnerReview(finish, 'any', ask('One?'), 0, 1);
+    const { requestId: id } = finishOwnerReview(finish, 'any', ask('One?'), 0);
     createEntry(finish, { kind: 'request', title: 'Duplicate', to: 'any', scope: 'global' });
     expect(readOpenDecisionsRequest(home, finish.now)?.id).toBe(id);
     const unrelated = createEntry(owner, { kind: 'request', title: 'Not managed', to: 'any' });
@@ -258,7 +194,7 @@ describe('deterministic finish', () => {
     writeFileSync(pointer, badPointer);
     const cutoff = logSize(home);
     expect(() => readOpenDecisionsRequest(home, finish.now)).toThrow(/multiple active owner decisions requests/);
-    expect(() => finishOwnerReview(finish, 'any', none, cutoff, 2)).toThrow(/multiple active owner decisions requests/);
+    expect(() => finishOwnerReview(finish, 'any', none, cutoff)).toThrow(/multiple active owner decisions requests/);
     expect(logSize(home)).toBe(cutoff);
     expect(readReviewCursor(home)).toBe(0);
     expect(readFileSync(pointer, 'utf8')).toBe(badPointer);
@@ -269,7 +205,7 @@ describe('deterministic finish', () => {
     createEntry(owner, { kind: 'rule', title: 'Pending review' });
     const cutoff = logSize(home);
     const credential = 'ghp_' + 'abcd1234'.repeat(4);
-    expect(() => finishOwnerReview(finish, 'any', ask(credential), cutoff, 1)).toThrow();
+    expect(() => finishOwnerReview(finish, 'any', ask(credential), cutoff)).toThrow();
     expect(logSize(home)).toBe(cutoff);
     expect(readReviewCursor(home)).toBe(0);
     expect(existsSync(pointer)).toBe(false);
@@ -403,7 +339,7 @@ describe('lb bosun --review', () => {
 
   it('reports a stale finish as clean and tells the caller why it did not deliver', () => {
     const w = fakeCodex();
-    const { requestId } = finishOwnerReview(w.finish, 'any', ask('A newer question?'), 10_000, 1);
+    const { requestId } = finishOwnerReview(w.finish, 'any', ask('A newer question?'), 10_000);
     const latest = findEntry(w.home, requestId!);
     const review = w.review(noDecisions);
     expect(review.status, review.stderr).toBe(0);
@@ -413,28 +349,21 @@ describe('lb bosun --review', () => {
     expect(readReviewCursor(w.home)).toBe(10_000);
   });
 
-  it('reports a committed delivery truthfully and catches up after a cursor write failure', () => {
+  it('reports a cursor write failure as unclean', () => {
     const w = fakeCodex();
-    const { home, pointer } = w;
-    createEntry(w.owner, { kind: 'rule', title: 'Pending cursor update' });
-    const cutoff = logSize(home);
-    const cursor = join(home, 'state', 'review.json');
+    createEntry(w.owner, { kind: 'rule', title: 'Pending review' });
+    const cutoff = logSize(w.home);
+    const cursor = join(w.home, 'state', 'review.json');
     mkdirSync(cursor, { recursive: true }); // An atomic rename onto a directory fails.
-    const report = '## Decisions\n- Keep the rule?\n';
-    const first = w.review(report);
-    expect(first.status, first.stderr).toBe(0);
-    expect(first.stderr).toContain('cursor');
-    const { requestId } = first.record;
-    expect(first.record).toMatchObject({ clean: true, decisions: 1, requestChanged: true });
-    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId, cutoff, runOrder: 1 });
-    expect(readReviewCursor(home)).toBe(0);
-    const end = logSize(home);
-    rmSync(cursor, { recursive: true });
-    const next = w.review(report);
-    expect(next.status, next.stderr).toBe(0);
-    expect(next.record).toMatchObject({ clean: true, requestId, requestChanged: false });
-    expect(logSize(home)).toBe(end);
-    expect(readReviewCursor(home)).toBe(end);
+    const review = w.review('## Decisions\n- Keep the rule?\n');
+    expect(review.status).toBe(1);
+    expect(review.stderr).toContain('could not finish owner review');
+    expect(review.stderr).toContain(cursor);
+    expect(review.record).toMatchObject({ clean: false, decisions: 0, requestChanged: false });
+    const request = readOpenDecisionsRequest(w.home, w.finish.now);
+    expect(request).toMatchObject({ status: 'active', body: '- Keep the rule?\n' });
+    expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toEqual({ requestId: request!.id, cutoff });
+    expect(readReviewCursor(w.home)).toBe(0);
   });
 
   it('refuses invalid options and targets before writing artifacts or invoking a runner', () => {

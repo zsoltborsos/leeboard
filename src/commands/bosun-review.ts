@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { finishOwnerReview, type OwnerReviewDelivery, readOpenDecisionsRequest, reserveOwnerReviewOrder } from '../bosun/owner-decisions.js';
+import { finishOwnerReview, type OwnerReviewDelivery, readOpenDecisionsRequest } from '../bosun/owner-decisions.js';
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../bosun/review-prompt.js';
 import { buildInvocation, parseStream, runAgent, validateRunnerOptions } from '../bosun/runner.js';
 import type { Ctx } from '../context.js';
@@ -68,7 +68,6 @@ export async function bosunReviewCommand(context: FullContext, flags: ReviewFlag
   mkdirSync(dir);
   writeFileSync(promptFile, prompt);
   const transcript = join(dir, 'transcript.jsonl');
-  const runOrder = reserveOwnerReviewOrder(ctx);
   const { wallMs, ...exit } = await runAgent(invocation, {
     transcript, stderr: join(dir, 'stderr.log'), timeoutMs: Math.round(timeout * 60_000),
   });
@@ -91,7 +90,7 @@ export async function bosunReviewCommand(context: FullContext, flags: ReviewFlag
         ...ctx, now: new Date(), identity: { harness: 'bosun', session: `${runId}-finish`, origin: 'agent-inferred' },
       };
       try {
-        delivery = finishOwnerReview(actor, target, parsed, cutoff, runOrder);
+        delivery = finishOwnerReview(actor, target, parsed, cutoff);
         if (!delivery.superseded) {
           decisions = parsed.questions.length;
           omittedDecisions = parsed.omitted;
@@ -112,10 +111,9 @@ export async function bosunReviewCommand(context: FullContext, flags: ReviewFlag
   writeFileSync(join(dir, 'run.json'), JSON.stringify(record, null, 2) + '\n');
   const superseded = delivery.superseded ? 'A newer review already delivered; nothing to deliver.\n' : '';
   const summary = `closed ${closed}, decisions ${decisions}, request ${delivery.requestId ?? 'none'}\n`;
-  const diagnostic = error ?? delivery.warning;
   return {
     code: error === null ? 0 : 1,
     stdout: flags.json ? jsonLine(record) : summary + superseded,
-    stderr: diagnostic ? `lb: bosun --review: ${diagnostic}; see ${dir}\n` : flags.json ? superseded : '',
+    stderr: error === null ? (flags.json ? superseded : '') : `lb: bosun --review: ${error}; see ${dir}\n`,
   };
 }
