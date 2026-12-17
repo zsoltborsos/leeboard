@@ -38,7 +38,7 @@ const USAGE = `Usage: lb <command> [options]
        --decisions-to <target> [--timeout <minutes>] [--json]
                                           nightly owner review
   lb bosun --apply-replies --runner <pi|claude|codex> --model <id> [--thinking <level>]
-       [--timeout <minutes>] [--json]
+           [--timeout <minutes>] [--json]
                                           apply new replies to the owner decisions request
   lb add <rule|reference|grant|hold|handoff|request> --title <t> [--body <text>|-] [--scope <s>]
   lb hold --title <t> --release <text> [--blocks a,b] [--until <date>]

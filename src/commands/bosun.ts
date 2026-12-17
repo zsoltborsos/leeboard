@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import { readPendingOwnerReplies } from '../bosun/owner-decisions.js';
 import { expireLapsed } from '../change.js';
 import type { Ctx } from '../context.js';
 import { entryIdsIn, isActive, staleHoldDays, summarize, type Summary } from '../entry.js';
@@ -46,6 +45,7 @@ export async function bosunCommand(context: FullContext, flags: BosunFlags): Pro
       throw usageError('bosun --apply-replies does not combine with --review, --full, --quick, --dry-run, --memory-root, --if-changed or --decisions-to');
     }
     const home = resolve(context.cwd, context.home);
+    const { readPendingOwnerReplies } = await import('../bosun/owner-decisions.js');
     const pending = readPendingOwnerReplies(home, new Date());
     if (!pending) return noNewReply(flags.json);
     const { bosunApplyCommand } = await import('./bosun-apply.js');
