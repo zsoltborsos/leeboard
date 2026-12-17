@@ -204,6 +204,30 @@ describe('bosun trial script', () => {
     expect(w.realSnapshot()).toEqual(before);
   }, 20_000); // Four sequential agent runs and their child CLIs share CPU with the full suite.
 
+  it('accepts Codex models with and without a reasoning level', () => {
+    const w = world();
+    const before = w.realSnapshot();
+    const fixtureLog = readFileSync(join(w.fixture, 'store', 'log.jsonl'), 'utf8');
+    const result = w.trial(['--models', 'codex:gpt-fake,codex:gpt-fake:none', '--out', w.out]);
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+
+    const { runs } = JSON.parse(readFileSync(join(w.out, 'results.json'), 'utf8'));
+    const cleanRun = (model: string, thinking: string | null) => ({
+      model,
+      lbExit: 0,
+      run: {
+        clean: true, runner: 'codex', costUsd: null,
+        model: { requested: 'gpt-fake', reported: null }, thinking: { requested: thinking, reported: null },
+      },
+      score: { retire: { hit: 1, n: 1 }, mirror: { new: { hit: 1, n: 1 } } },
+      values: { score: 100 },
+    });
+    expect(runs).toMatchObject([cleanRun('codex:gpt-fake', null), cleanRun('codex:gpt-fake:none', 'none')]);
+    expect(readFileSync(join(w.fixture, 'store', 'log.jsonl'), 'utf8')).toBe(fixtureLog);
+    expect(w.realSnapshot()).toEqual(before);
+  }, 20_000);
+
   it('scores changes nobody asked for, but not the quick pass expiring a lapsed hold', () => {
     const w = world();
     const store = join(w.fixture, 'store');

@@ -8,8 +8,11 @@ projects (`webshop`, `blog`) and their paths under `/home/dev/src/` are invented
 
 ```bash
 npm run build
-node scripts/bosun-trial.mjs --models claude:claude-sonnet-5-5,pi:<provider>/<model>:medium --repeat 3
+node scripts/bosun-trial.mjs --models 'claude:claude-sonnet-5-5,pi:<provider>/<model>:medium,codex:<model>:high' --repeat 3
 ```
+
+Use `codex:<model>[:<level>]` to try a Codex model. Supported reasoning levels vary by
+model. Codex reports token usage, but not cost.
 
 Each run gets a fresh copy of `store/` and `memory/`, so the fixture never changes.
 Results go to `trials/bosun/results/<timestamp>/` (ignored by git): `results.md` with a
