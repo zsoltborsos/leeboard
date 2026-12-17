@@ -67,6 +67,8 @@ First public release.
   memory notes, merges duplicates, re-scopes and tightens entries, and writes a report.
   `scripts/bosun-trial.mjs`, a scorer and a synthetic fixture (`trials/bosun/`) for
   comparing models. Codex can be selected for both the daily pass and trials.
+- Nightly `lb bosun --review` closes work with concrete evidence and delivers up to
+  five questions in one inbox request, with an optional desktop alert on changes.
 - A systemd user timer for a daily Bosun pass that commits and pushes the store
   (`deploy/`).
 - The `memory` and `catchup` agent skills (`skills/`).

@@ -20,8 +20,9 @@ librarian, Bosun, keeps the store small and current.
   stop an action run through `lb guard deploy -- ./deploy.sh`. Install the Git pre-push
   hook with `lb hooks install` to enforce push holds in a repository.
 - **Plain files.** One markdown file per entry, in a git repository you own. Nothing
-  leaves your machine unless you push the store to a remote or run `lb bosun --full`,
-  which sends entries and Claude Code memory notes to your model provider.
+  leaves your machine unless you push the store to a remote or run a Bosun LLM pass.
+  `--full` sends entries and Claude Code memory notes to your model provider; `--review`
+  sends its review context, including the open decisions request and its replies.
 
 The command is `lb`; it is also installed as `leeboard`. TypeScript, Node 26 or later,
 MIT licence. See [CHANGELOG.md](CHANGELOG.md) for what is in each release.
@@ -328,6 +329,9 @@ Agents write freely, so something has to keep the store small and consistent.
   confines it to `lb`, and `lb` refuses to let Bosun purge or revoke an entry the owner
   wrote. The agent has a real shell, so use a runner and model you trust
   ([SECURITY.md](SECURITY.md)). `--if-changed` skips the agent when nothing is new.
+- `lb bosun --review` checks the owner's backlog and closes only work it can verify
+  from the store or local files. It delivers up to five questions in one inbox request
+  at the required `--decisions-to` target.
 - The runners: [Pi](https://github.com/earendil-works/pi) (`pi`, the daily job's default)
   needs a configured model provider. `claude` uses your Claude Code login and removes
   `ANTHROPIC_API_KEY` from its environment, so an API-key-only setup will not
@@ -335,13 +339,22 @@ Agents write freely, so something has to keep the store small and consistent.
   Memory notes are read from `~/.claude/projects` (`--memory-root <dir>` to change);
   without Claude Code there are none to mirror.
 
-Read what it did with `lb review`. Every change is a status change or a revision, logged
-and kept in the store's git history.
+Read what Bosun changed with `lb review`. To run the owner review by hand:
+
+```bash
+lb bosun --review --runner codex --model <id> --decisions-to project:leeboard
+```
+
+Questions appear in the addressed inbox. Reply with `lb reply <id> --body 'Your answer'`.
+Later reviews preserve replies but do not apply them. A clean review marks the pre-run
+backlog as seen; changes made during the run still appear in the next digest.
 
 ### Run it daily
 
-`deploy/` has a systemd user timer (Linux) that runs the pass every morning and then commits and
-pushes the store. See [deploy/README.md](deploy/README.md).
+`deploy/` has a systemd user timer (Linux) that runs full or quick maintenance, then
+optionally the owner review, before committing and pushing the store. When a successful
+review changes the inbox request, the job can show a desktop alert with its id.
+See [deploy/README.md](deploy/README.md).
 
 ## Environment
 
@@ -357,7 +370,7 @@ pushes the store. See [deploy/README.md](deploy/README.md).
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Usage error, or `bosun --full` did not finish cleanly |
+| 1 | Usage error, or `bosun --full` / `bosun --review` did not finish cleanly |
 | 2 | Credential-like text rejected; nothing was written |
 | 3 | `lb check` or `lb guard` found a blocking hold or an unreadable hold file |
 | 4 | Unknown or ambiguous id |

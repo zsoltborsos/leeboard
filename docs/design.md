@@ -287,14 +287,15 @@ return their finished `RunResult` (exit code, stdout and stderr), with `json` in
 required flags object. Read-only entry views take `ReadCtx`; commands needing no
 identity (`init`, `usage`) take `home`. A lazy context thunk is used only where flags
 or arguments must be validated before identity (`add`, `revise`, `purge`, project
-rename/remove, and Bosun's full-pass flags). The project context also carries `home` so
-add/list remain identity-free; Bosun carries the startup environment and cwd for its full pass. `src/run.ts` retains
+rename/remove, and Bosun's LLM-pass flags). The project context also carries `home` so
+add/list remain identity-free; Bosun carries the startup environment and cwd for its LLM passes. `src/run.ts` retains
 option parsing, shared usage text, identity and clock context, routing, help/version,
 and thrown-error mapping. Entry writes and `init` live in `src/commands/write.ts`;
 creation and revision share one flag-to-field mapping, and creation aliases use the
 same create command with their kind. Write, project, guard and hooks command modules
 load only on their own routes, not on the brief/delta/check hot path. Bosun's command
-loads its full-pass module lazily, only for `--full`, keeping runner code off that path.
+loads its full-pass and owner-review modules lazily, only for `--full` and `--review`
+respectively, keeping runner code off that path.
 `src/result.ts` supplies `RunResult`, `result(code, stdout)`, `ok(stdout)` and
 `jsonLine(data)`. Shared `usageError(message)` in `src/errors.ts` constructs usage
 errors. Purge's command and help description live in `src/commands/purge.ts`;
@@ -349,6 +350,8 @@ lb project add|rename|remove|list
 lb bosun [--quick] [--dry-run]
 lb bosun --full --runner <pi|claude|codex> --model <id> [--thinking <level>]
          [--memory-root <dir>] [--timeout <minutes>] [--if-changed]
+lb bosun --review --runner <pi|claude|codex> --model <id> [--thinking <level>]
+         --decisions-to <target> [--timeout <minutes>] [--json]
 ```
 
 `--body -` reads the body from standard input. A new entry's scope defaults to the
@@ -412,7 +415,10 @@ nothing. With nothing new it prints nothing.
 `lb review` is the owner's view: everything new, changed or closed across the whole store
 since the owner last marked the digest as seen, with who created it (new entries) or who
 made the latest change (changed and closed ones), its origin, and what a revision
-changed. In either text or JSON, it moves the owner's cursor only with `--mark-seen`.
+changed. In either text or JSON, the command moves the owner's cursor only with
+`--mark-seen`. The nightly review (§10.5) uses the same cursor. Its generated decisions
+request events go to the inbox, not to the digest; owner replies and agent closures
+remain visible in `lb review`.
 
 ## 8. Delivery to harnesses
 
@@ -631,6 +637,40 @@ bystander entries that measure churn, and a dead-path reference that must not be
 retired. `trials/bosun/README.md` lists the cases and how to
 run a trial; results go to `trials/bosun/results/`, which git ignores. The trial tests
 run the fixture through a fake runner, where the ideal changes score 100.
+
+### 10.5 Nightly owner review
+
+`lb bosun --review --runner <pi|claude|codex> --model <id> --decisions-to <target>`
+uses the same runners, thinking levels and 30-minute default timeout as the full pass.
+The target is required and accepts the same syntax as `lb request --to`. Review cannot
+be combined with `--full`, `--quick`, `--dry-run`, `--memory-root` or `--if-changed`.
+It does not mirror memory or persist quick-pass expiry.
+
+`bosun/review-prompt.md` receives the peeked owner digest, the “Contradictions for the
+owner” and “Left alone with doubt” sections of the report pointed to by `last-clean.json`,
+stale holds from a dry quick pass, and the current decisions request with all replies.
+The agent must verify the live entries and cite concrete store or filesystem evidence in
+`--note`: `lb release`, `lb ack` and `lb close` are the only permitted mutations. Age
+and old findings are leads, not proof. The prompt forbids other writes, network access,
+and running project code, but is not a permission boundary. The agent does not apply replies.
+
+Each attempt saves the prompt, transcript, stderr, run record and any final report
+under `state/bosun/review-<UTC timestamp>-<random hex>/`. A clean runner exit must
+produce a valid `## Decisions` section. Leeboard, not the agent, then creates or revises
+one global inbox request in place, retaining the original target and all replies. It
+keeps the first five questions and notes any overflow; the report keeps the complete
+list. `state/bosun/owner-review.json` points to the request. If that pointer is missing
+or stale, Leeboard can recover a unique active request by its Bosun finish-session
+attribution, never by title. Explicit `none` closes the request only if it has no replies.
+
+After request delivery succeeds, the owner cursor advances only to the pre-agent log
+byte offset and does not move backwards. Later events, including the agent's actual
+closures, stay pending. Only request events from the deterministic `bosun` finish
+session are excluded from the owner digest; the inbox and session delivery are unchanged.
+A runner or report failure exits 1 without updating the request, pointer or cursor. It
+does not roll back lifecycle actions the agent already took. A request or pointer write
+failure also exits 1 without acknowledging the backlog. The summary reports logged agent
+closures, delivered decisions and the request id (or `none`); `--json` returns the saved run record.
 
 ## 11. Owner review and measurement
 
