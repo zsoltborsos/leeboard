@@ -37,7 +37,7 @@ const USAGE = `Usage: lb <command> [options]
            [--memory-root <dir>] [--timeout <minutes>] [--if-changed] [--json]
                                           LLM maintenance pass
   lb bosun --review --runner <pi|claude|codex> --model <id> [--thinking <level>]
-           --decisions-to <target> [--timeout <minutes>] [--json]
+       --decisions-to <target> [--timeout <minutes>] [--json]
                                           nightly owner review
   lb add <rule|reference|grant|hold|handoff|request> --title <t> [--body <text>|-] [--scope <s>]
   lb hold --title <t> --release <text> [--blocks a,b] [--until <date>]
