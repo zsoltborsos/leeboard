@@ -4,8 +4,8 @@ import { EXIT, LeeboardError } from '../errors.js';
 
 export const KICKOFF = 'Run the Bosun full pass now.';
 
-/** claude takes the prompt as one argument; Linux caps a single argument at 128 KiB. */
-export const CLAUDE_PROMPT_LIMIT = 120_000;
+/** Claude and Codex take the prompt as one argument; Linux caps a single argument at 128 KiB. */
+export const SINGLE_ARG_PROMPT_LIMIT = 120_000;
 
 export const NEEDS_MODEL = 'bosun --full needs --model <id>';
 
@@ -13,7 +13,7 @@ export interface InvocationInput {
   runner: Runner;
   model: string;
   thinking?: string;
-  /** The rendered prompt, as a file (pi) and as text (claude). */
+  /** The rendered prompt, as a file (pi) and as text (claude, codex). */
   promptFile: string;
   prompt: string;
   home: string;
@@ -60,9 +60,9 @@ const SPECS = {
     thinking: ['low', 'medium', 'high', 'xhigh', 'max'],
     invoke: (input, env) => {
       const size = Buffer.byteLength(input.prompt, 'utf8');
-      if (size > CLAUDE_PROMPT_LIMIT) {
+      if (size > SINGLE_ARG_PROMPT_LIMIT) {
         throw new LeeboardError(
-          `the rendered prompt is ${size} bytes; claude takes it as one argument (limit ${CLAUDE_PROMPT_LIMIT})`,
+          `the rendered prompt is ${size} bytes; claude takes it as one argument (limit ${SINGLE_ARG_PROMPT_LIMIT})`,
           EXIT.USAGE,
         );
       }
@@ -82,6 +82,30 @@ const SPECS = {
       };
     },
     parse: parseClaude,
+  },
+  codex: {
+    thinking: ['none', 'low', 'medium', 'high', 'xhigh'],
+    invoke: (input, env) => {
+      const prompt = input.prompt + (input.prompt.endsWith('\n') ? '\n' : '\n\n') + KICKOFF;
+      const size = Buffer.byteLength(prompt, 'utf8');
+      if (size > SINGLE_ARG_PROMPT_LIMIT) {
+        throw new LeeboardError(
+          `the rendered prompt with kickoff is ${size} bytes; codex takes it as one argument (limit ${SINGLE_ARG_PROMPT_LIMIT})`,
+          EXIT.USAGE,
+        );
+      }
+      return {
+        command: 'codex',
+        args: [
+          'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+          '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-C', input.home, '-m', input.model,
+          ...(input.thinking === undefined ? [] : ['-c', `model_reasoning_effort=${input.thinking}`]), prompt,
+        ],
+        env,
+        cwd: input.home,
+      };
+    },
+    parse: parseCodex,
   },
 } satisfies Record<string, RunnerSpec>;
 
@@ -239,6 +263,33 @@ function parseClaude(all: Json[]): RunFacts {
   }
   if (facts.model === null && result.modelUsage && typeof result.modelUsage === 'object') {
     facts.model = Object.keys(result.modelUsage)[0] ?? null;
+  }
+  return facts;
+}
+
+/** codex exec `--json`: completed items carry text; completed turns carry usage, with cached tokens included in input. */
+function parseCodex(all: Json[]): RunFacts {
+  const facts: RunFacts = { report: null, model: null, thinking: null, usage: null, costUsd: null, turns: 0, error: false, extra: {} };
+  for (const event of all) {
+    if (event.type === 'item.completed') {
+      facts.turns!++;
+      if (event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
+        facts.report = event.item.text.trim() || null;
+      }
+    } else if (event.type === 'turn.completed') {
+      const usage = event.usage;
+      if (usage && typeof usage === 'object') {
+        const total = facts.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+        const cached = num(usage.cached_input_tokens);
+        total.input += num(usage.input_tokens) - cached;
+        total.cacheRead += cached;
+        total.cacheWrite += num(usage.cache_write_input_tokens);
+        total.output += num(usage.output_tokens);
+        facts.usage = total;
+      }
+    } else if (event.type === 'error' || event.type === 'turn.failed') {
+      facts.error = true;
+    }
   }
   return facts;
 }

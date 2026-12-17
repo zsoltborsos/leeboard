@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  buildInvocation, CLAUDE_PROMPT_LIMIT, KICKOFF, parseStream, RUNNERS, runAgent, THINKING_LEVELS, validateRunnerOptions,
+  buildInvocation, KICKOFF, parseStream, RUNNERS, runAgent, SINGLE_ARG_PROMPT_LIMIT, THINKING_LEVELS, validateRunnerOptions,
 } from '../src/bosun/runner.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
 import { tempDir } from './helpers.js';
@@ -17,8 +17,19 @@ const input = {
   prompt: 'PROMPT TEXT',
   home: '/store',
   session: 'bosun-20261018T090000Z',
-  env: { PATH: '/bin', HOME: '/h', ANTHROPIC_API_KEY: 'not-a-real-key', LEEBOARD_HARNESS: 'claude-code', LEEBOARD_SESSION: 'outer', OTHER: 'kept' },
+  env: { PATH: '/bin', HOME: '/h', ANTHROPIC_API_KEY: 'not-a-real-key', LEEBOARD_HOME: '/outer', LEEBOARD_HARNESS: 'claude-code', LEEBOARD_SESSION: 'outer', OTHER: 'kept' },
 };
+
+function usageError(run: () => unknown): LeeboardError {
+  try {
+    run();
+  } catch (caught) {
+    expect(caught).toBeInstanceOf(LeeboardError);
+    expect((caught as LeeboardError).exitCode).toBe(EXIT.USAGE);
+    return caught as LeeboardError;
+  }
+  throw new Error('expected a usage error');
+}
 
 describe('runner invocation', () => {
   it('runs pi in print/json mode with no session, context files, skills or extensions, bash and read only', () => {
@@ -63,43 +74,65 @@ describe('runner invocation', () => {
   it('refuses a claude prompt too long for one argument', () => {
     let error: unknown;
     try {
-      buildInvocation({ ...input, runner: 'claude', prompt: 'x'.repeat(CLAUDE_PROMPT_LIMIT + 1) });
+      buildInvocation({ ...input, runner: 'claude', prompt: 'x'.repeat(SINGLE_ARG_PROMPT_LIMIT + 1) });
     } catch (caught) {
       error = caught;
     }
     expect(error).toBeInstanceOf(LeeboardError);
     expect((error as LeeboardError).exitCode).toBe(EXIT.USAGE);
-    expect(buildInvocation({ ...input, runner: 'pi', prompt: 'x'.repeat(CLAUDE_PROMPT_LIMIT + 1) }).command).toBe('pi');
+    expect(buildInvocation({ ...input, runner: 'pi', prompt: 'x'.repeat(SINGLE_ARG_PROMPT_LIMIT + 1) }).command).toBe('pi');
+  });
+
+  it('runs codex exec in a workspace sandbox, with the prompt and kickoff in one argument', () => {
+    const inv = buildInvocation({ ...input, runner: 'codex', prompt: input.prompt + '\n', thinking: 'high' });
+    expect(inv.command).toBe('codex');
+    expect(inv.args).toEqual([
+      'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+      '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-C', '/store', '-m', 'some/model',
+      '-c', 'model_reasoning_effort=high', `PROMPT TEXT\n\n${KICKOFF}`,
+    ]);
+    expect(inv.cwd).toBe('/store');
+    expect(inv.env).toEqual({
+      ...input.env, LEEBOARD_HOME: '/store', LEEBOARD_HARNESS: 'bosun', LEEBOARD_SESSION: input.session,
+    });
+    expect(buildInvocation({ ...input, runner: 'codex' }).args.slice(-3)).toEqual([
+      '-m', 'some/model', `PROMPT TEXT\n\n${KICKOFF}`,
+    ]);
+  });
+
+  it('limits the codex prompt and kickoff together to 120,000 UTF-8 bytes', () => {
+    const prompt = 'é'.repeat((120_000 - Buffer.byteLength(`\n\n${KICKOFF}`)) / 2);
+    const atLimit = buildInvocation({ ...input, runner: 'codex', prompt });
+    expect(Buffer.byteLength(atLimit.args.at(-1)!)).toBe(120_000);
+    expect(usageError(() => buildInvocation({ ...input, runner: 'codex', prompt: prompt + 'é' })).message)
+      .toMatch(/120002 bytes; codex.*limit 120000/);
   });
 });
 
 describe('runner options', () => {
-  const usageError = (run: () => unknown): LeeboardError => {
-    try {
-      run();
-    } catch (caught) {
-      expect(caught).toBeInstanceOf(LeeboardError);
-      expect((caught as LeeboardError).exitCode).toBe(EXIT.USAGE);
-      return caught as LeeboardError;
-    }
-    throw new Error('expected a usage error');
-  };
-
   it('accepts a known runner, a model and a level the runner has, and trims the model', () => {
     expect(validateRunnerOptions('pi', ' some/model ', 'off')).toEqual({ runner: 'pi', model: 'some/model' });
     expect(validateRunnerOptions('claude', 'some/model')).toEqual({ runner: 'claude', model: 'some/model' });
   });
 
+  it('accepts each codex reasoning level but not max', () => {
+    for (const level of ['none', 'low', 'medium', 'high', 'xhigh']) {
+      expect(validateRunnerOptions('codex', 'm', level)).toEqual({ runner: 'codex', model: 'm' });
+    }
+    expect(usageError(() => validateRunnerOptions('codex', 'm', 'max')).message)
+      .toBe("--thinking 'max' is not a codex level (use none, low, medium, high, xhigh)");
+  });
+
   it('refuses an unknown runner, a blank model and a level the runner does not have, with the usual messages', () => {
-    expect(usageError(() => validateRunnerOptions('gemini', 'm')).message).toBe('bosun --full needs --runner pi or claude');
+    expect(usageError(() => validateRunnerOptions('gemini', 'm')).message).toBe('bosun --full needs --runner pi or claude or codex');
     expect(usageError(() => validateRunnerOptions('pi', '  ')).message).toBe('bosun --full needs --model <id>');
     expect(usageError(() => validateRunnerOptions('claude', 'm', 'minimal')).message)
       .toBe("--thinking 'minimal' is not a claude level (use low, medium, high, xhigh, max)");
   });
 
   it('lists every level any runner accepts', () => {
-    expect(RUNNERS).toEqual(['pi', 'claude']);
-    expect(THINKING_LEVELS).toEqual(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+    expect(RUNNERS).toEqual(['pi', 'claude', 'codex']);
+    expect(THINKING_LEVELS).toEqual(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none']);
   });
 });
 
@@ -149,6 +182,29 @@ describe('stream parsing (recorded streams)', () => {
     expect(cut.report).toBe('done');
     expect(cut.usage).toBeNull();
     expect(cut.costUsd).toBeNull();
+  });
+
+  it('codex: last message, completed item count and summed usage, with no reported model, effort or cost', () => {
+    expect(parseStream('codex', stream('codex.jsonl'))).toEqual({
+      report: 'done', model: null, thinking: null, costUsd: null, turns: 3, error: false, extra: {},
+      usage: { input: 500, cacheRead: 700, cacheWrite: 25, output: 80 },
+    });
+  });
+
+  it.each(['error', 'turn.failed'])('codex: %s is a stream error even if later turns succeed', (type) => {
+    const failure = JSON.stringify({ type });
+    const [first, ...rest] = stream('codex.jsonl').split('\n');
+    expect(parseStream('codex', [first, failure, ...rest].join('\n')).error).toBe(true);
+  });
+
+  it('codex: a blank final message is not a report, and missing usage stays null', () => {
+    const messages = [
+      { type: 'item.completed', item: { type: 'agent_message', text: 'working' } },
+      { type: 'item.completed', item: { type: 'agent_message', text: '  ' } },
+      { type: 'turn.completed' },
+    ];
+    expect(parseStream('codex', messages.map((event) => JSON.stringify(event)).join('\n')))
+      .toMatchObject({ report: null, usage: null });
   });
 
   it('pi: an empty or garbled stream yields no report and no figures', () => {
