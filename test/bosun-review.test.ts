@@ -4,8 +4,8 @@ import { basename, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../src/entry.js';
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../src/bosun/review-prompt.js';
-import { finishOwnerReview, readOpenDecisionsRequest } from '../src/bosun/owner-decisions.js';
-import { createEntry, replyToRequest } from '../src/change.js';
+import { finishOwnerReview, readOpenDecisionsRequest, readPendingOwnerReplies } from '../src/bosun/owner-decisions.js';
+import { closeRequest, createEntry, replyToRequest } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
 import { logSize, readLogSince, readReviewCursor, writeReviewCursor } from '../src/log.js';
 import { findEntry, readRevision, scopeDir, writeEntry } from '../src/store.js';
@@ -209,6 +209,63 @@ describe('deterministic finish', () => {
     expect(logSize(home)).toBe(cutoff);
     expect(readReviewCursor(home)).toBe(0);
     expect(existsSync(pointer)).toBe(false);
+  });
+});
+
+describe('pending owner replies', () => {
+  const replyTime = '2026-10-18T01:02:03Z';
+
+  it('reads only a valid, active managed request at the pointer, without recovery', () => {
+    const { home, owner, finish, pointer } = world();
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    const { requestId } = finishOwnerReview(finish, 'any', ask('Question?'), 0);
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    replyToRequest(owner, requestId!, 'Real reply');
+    const state = readFileSync(pointer, 'utf8');
+    rmSync(pointer);
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    for (const id of ['request-missing-1234', `../../entries/${requestId}`, 'request-owner-decisions']) {
+      writeFileSync(pointer, JSON.stringify({ requestId: id }));
+      expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    }
+    const unmanaged = createEntry(owner, { kind: 'request', scope: 'global', title: 'Unmanaged', to: 'any' });
+    replyToRequest(owner, unmanaged.id, 'Owner reply');
+    writeFileSync(pointer, JSON.stringify({ requestId: unmanaged.id }));
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    writeFileSync(pointer, '{');
+    expect(() => readPendingOwnerReplies(home, finish.now)).toThrow(SyntaxError);
+    writeFileSync(pointer, state);
+    expect(readPendingOwnerReplies(home, finish.now)?.request.id).toBe(requestId);
+    closeRequest(owner, requestId!, 'Done');
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+  });
+
+  it('compares the owner-reply ordinal within the same second and keeps Markdown in the reply', () => {
+    const { home, owner, finish, pointer } = world();
+    const { requestId } = finishOwnerReview(finish, 'any', ask('Question?'), 0);
+    const actor = { ...owner, now: new Date(replyTime) };
+    for (const harness of ['bosun', 'helmraiser'] as const) {
+      replyToRequest({ ...actor, identity: { ...actor.identity, harness } }, requestId!, 'Noise');
+    }
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    const first = 'Owner reply\n\n## Explanation\nA paragraph.\n\n```md\n## Reply (2026-10-18T01:02:03Z, pi/owner)\nQuoting code\n```';
+    replyToRequest(actor, requestId!, first);
+    expect(readPendingOwnerReplies(home, finish.now)).toMatchObject({ decisions: '- Question?', replies: [
+      { timestamp: replyTime, ordinal: 1, harness: 'pi', session: 'owner', text: first },
+    ] });
+    const lastAppliedReply = { timestamp: replyTime, ordinal: 1 };
+    writeFileSync(pointer, JSON.stringify({ requestId, cutoff: 0, lastAppliedReply }));
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    replyToRequest(actor, requestId!, 'Second reply, same second');
+    expect(readPendingOwnerReplies(home, finish.now)?.replies).toEqual([
+      { timestamp: replyTime, ordinal: 2, harness: 'pi', session: 'owner', text: 'Second reply, same second' },
+    ]);
+    finishOwnerReview(finish, 'any', ask('Revised question?'), 200);
+    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId, cutoff: 200, lastAppliedReply });
+    closeRequest(owner, requestId!, 'Done');
+    const replacement = finishOwnerReview(finish, 'any', ask('Replacement?'), 300);
+    expect(replacement.requestId).not.toBe(requestId);
+    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: replacement.requestId, cutoff: 300 });
   });
 });
 
