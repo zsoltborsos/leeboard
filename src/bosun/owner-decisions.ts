@@ -1,6 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { changeStore, createEntry } from '../change.js';
+import { changeStore } from '../change.js';
 import type { Ctx } from '../context.js';
 import { type Entry, isActive } from '../entry.js';
 import { isOwnerReviewFinishSession, logSize, readLogSince, readReviewCursor, writeReviewCursor } from '../log.js';
@@ -12,7 +12,8 @@ const pointerPath = (home: string) => join(home, 'state', 'bosun', 'owner-review
 interface DeliveryPointer {
   requestId: string | null;
   cutoff?: number;
-  pending?: { cutoff: number; logOffset: number; session: string | null };
+  runOrder?: number;
+  pending?: { cutoff: number; runOrder: number; logOffset: number; session: string | null };
 }
 
 function readPointerFile(home: string): string | null {
@@ -36,12 +37,34 @@ function deliveredPointer(home: string, bytes: string | null): Omit<DeliveryPoin
     const receipt = readLogSince(home, pending.logOffset).lines.find((line) => line.kind === 'request'
       && line.harness === 'bosun' && line.session === pending.session
       && (line.event === 'created' || line.event === 'revised' || (line.event === 'status' && line.status === 'done')));
-    if (receipt) return { requestId: receipt.id, cutoff: pending.cutoff };
+    if (receipt) return {
+      requestId: receipt.id, cutoff: pending.cutoff, runOrder: isOffset(pending.runOrder) ? pending.runOrder : undefined,
+    };
   }
   return {
     requestId: typeof state?.requestId === 'string' ? state.requestId : null,
     cutoff: isOffset(state?.cutoff) ? state.cutoff : undefined,
+    runOrder: isOffset(state?.runOrder) ? state.runOrder : undefined,
   };
+}
+
+/** Order runner launches even when they see the same log size or clock tick. */
+export function reserveOwnerReviewOrder(ctx: Ctx): number {
+  return changeStore(ctx, () => {
+    const { home } = ctx;
+    const path = join(home, 'state', 'bosun', 'owner-review-order.json');
+    let prior: unknown;
+    try {
+      prior = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      prior = deliveredPointer(home, readPointerFile(home)).runOrder ?? 0;
+    }
+    if (!isOffset(prior) || prior === Number.MAX_SAFE_INTEGER) throw new Error('invalid owner review run sequence');
+    const order = prior + 1;
+    writeFileAtomic(path, JSON.stringify(order) + '\n');
+    return order;
+  });
 }
 
 function pointerJson(state: DeliveryPointer): string {
@@ -79,13 +102,14 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisions, cutoff: number): OwnerReviewDelivery {
+export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisions, cutoff: number, runOrder: number): OwnerReviewDelivery {
   const { home, now } = actor;
   return changeStore(actor, (store) => {
     const path = pointerPath(home);
     const before = readPointerFile(home);
     const last = deliveredPointer(home, before);
-    if (last.cutoff !== undefined && last.cutoff > cutoff) {
+    if (last.cutoff !== undefined && (last.cutoff > cutoff
+        || (last.cutoff === cutoff && (last.runOrder ?? 0) > runOrder))) {
       return { requestId: last.requestId, requestChanged: false, superseded: true };
     }
 
@@ -100,7 +124,7 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
       if (omitted > 0) body += `\n${omitted} more ${omitted === 1 ? 'question is' : 'questions are'} in the run report.\n`;
       if (tail) body += '\n' + tail;
       if (!request) {
-        mutate = () => createEntry(actor, { kind: 'request', scope: 'global', to: target, title, body });
+        mutate = () => store.create({ kind: 'request', scope: 'global', to: target, title, body });
       } else if (title !== request.title || body !== request.body) {
         mutate = () => store.revise(request.id, { title, body });
       }
@@ -110,7 +134,7 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
 
     let requestId = request?.id ?? null;
     if (mutate) {
-      const pending = { cutoff, logOffset: logSize(home), session: actor.identity.session };
+      const pending = { cutoff, runOrder, logOffset: logSize(home), session: actor.identity.session };
       writeFileAtomic(path, pointerJson({ ...last, pending }));
       try {
         requestId = mutate().id;
@@ -126,7 +150,7 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
     }
 
     const delivery = { requestId, requestChanged: mutate !== undefined };
-    const published = pointerJson({ requestId: requestId ?? last.requestId, cutoff });
+    const published = pointerJson({ requestId: requestId ?? last.requestId, cutoff, runOrder });
     try {
       if (before !== published || mutate) writeFileAtomic(path, published);
     } catch (error) {
@@ -141,5 +165,5 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
       return { ...delivery, warning: `owner review recorded; cursor update deferred: ${message(error)}` };
     }
     return delivery;
-  });
+  }, { rollbackOnLogFailure: true });
 }

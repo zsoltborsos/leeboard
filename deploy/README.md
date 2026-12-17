@@ -28,7 +28,9 @@ run a missed pass at the next opportunity, for example after the computer was of
 
 The user service allows 75 minutes: up to 30 minutes each for the full and review
 passes, plus time for startup, notification, and committing and pushing the store.
-Rebuild (`npm run build`) to change the code the next run loads from `dist/`.
+If the timer is already installed, rerun `deploy/install-units.sh` after upgrading to
+install the new timeout. Rebuild (`npm run build`) to change the code the next run
+loads from `dist/`.
 
 ## Requirements
 
