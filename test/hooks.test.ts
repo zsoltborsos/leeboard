@@ -67,6 +67,58 @@ describe('hooks', () => {
     expect(existsSync(hook)).toBe(false);
   });
 
+  it('still blocks project pushes after the installing linked worktree is removed', () => {
+    const home = tempDir();
+    const repo = makeRepo();
+    const worktree = tempDir('lb-linked-');
+    git(repo, 'worktree', 'add', '-q', '--detach', worktree);
+    expect(spawnLb(home, worktree, 'install')).toMatchObject({ status: 0, stderr: '' });
+    expect(existsSync(defaultHook(repo))).toBe(true);
+    git(repo, 'worktree', 'remove', worktree);
+    expect(existsSync(worktree)).toBe(false);
+
+    addProject(home, { name: 'alpha', paths: [repo] });
+    writeEntry(home, sampleEntry({
+      id: 'hold-linked-push-0001', kind: 'hold', scope: 'project:alpha',
+      title: 'Linked worktree push hold', release: 'owner says go', blocks: ['push'],
+    }));
+    const checked = runPrePush(home, repo, fakeRunnerBin());
+    expect(checked.status).toBe(3);
+    expect(checked.stdout + checked.stderr).toContain('Linked worktree push hold');
+  });
+
+  it('checks the pushing repository when multiple repositories use the same absolute hooks path', () => {
+    const home = tempDir();
+    const held = makeRepo();
+    const clear = makeRepo();
+    const hooks = tempDir('lb-shared-hooks-');
+    for (const repo of [held, clear]) {
+      git(repo, 'config', 'core.hooksPath', hooks);
+      expect(spawnLb(home, repo, 'install')).toMatchObject({ status: 0, stderr: '' });
+    }
+    addProject(home, { name: 'alpha', paths: [held] });
+    writeEntry(home, sampleEntry({
+      id: 'hold-shared-hook-0001', kind: 'hold', scope: 'project:alpha',
+      title: 'Shared hook project hold', release: 'owner says go', blocks: ['push'],
+    }));
+    const bin = fakeRunnerBin();
+    const checked = runPrePush(home, held, bin);
+    expect(checked.status).toBe(3);
+    expect(checked.stdout + checked.stderr).toContain('Shared hook project hold');
+    expect(runPrePush(home, clear, bin)).toMatchObject({ status: 0, stdout: '', stderr: '' });
+  });
+
+  it('refuses to run a hold check when the hook cannot resolve the repository', () => {
+    const repo = makeRepo();
+    const home = tempDir();
+    expect(spawnLb(home, repo, 'install')).toMatchObject({ status: 0 });
+    expect(spawnSync(defaultHook(repo), [], {
+      cwd: tempDir(), env: { ...process.env, LEEBOARD_HOME: home, PATH: `${fakeRunnerBin()}:${process.env.PATH}` },
+      encoding: 'utf8',
+    })).toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('could not resolve the Git working tree') });
+    expect(existsSync(join(home, 'state', 'usage.jsonl'))).toBe(false);
+  });
+
   it('rewrites its own hook on reinstall and restores its executable mode', () => {
     const home = tempDir();
     const repo = makeRepo();

@@ -390,9 +390,11 @@ with an `lb:` diagnostic if it cannot start. Guard uses no identity and records 
 anonymous check usage line with `guard: true`, not the command or its arguments.
 
 `lb hooks install [--cwd <dir>]` writes an executable `pre-push` hook using Git's
-effective hooks directory (`core.hooksPath` if set). The hook runs `lb check --blocks push`
-for the repository top level recorded at installation and returns the check's exit
-status. If `lb` is not on `PATH`, it warns on stderr and allows the push. Reinstalling
+effective hooks directory (`core.hooksPath` if set). The hook resolves the pushing
+checkout's top level at runtime so linked worktrees and repositories can share it.
+It refuses the push if that lookup fails; otherwise it returns the exit status of
+`lb check --blocks push --cwd <top level>`. If `lb` is not on `PATH`, it warns on
+stderr and allows the push. Reinstalling
 replaces only Leeboard's marked hook. If there is another hook, add
 `lb check --blocks push || exit $?` to it instead. `lb hooks remove [--cwd <dir>]`
 removes only a marked Leeboard hook. Both operations require a Git working tree.

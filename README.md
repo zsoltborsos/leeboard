@@ -161,8 +161,10 @@ on the owner's word (`lb purge --closed` clears entries closed over 30 days ago)
 | `lb hooks install [--cwd <dir>]` | Installs or refreshes Leeboard's `pre-push` hook in Git's effective hooks directory, including `core.hooksPath`. |
 | `lb hooks remove [--cwd <dir>]` | Removes only Leeboard's own `pre-push` hook. |
 
-The hook blocks a push whenever Git runs it and `lb check` returns nonzero. If `lb`
-is missing from `PATH`, it warns on stderr and lets the push proceed. The installer
+The hook checks the checkout making the push, even when several checkouts share a
+hooks directory. It blocks the push if it cannot resolve that checkout or if
+`lb check` returns nonzero. If `lb` is missing from `PATH`, it warns on stderr and
+lets the push proceed. The installer
 leaves existing non-Leeboard hooks untouched; add `lb check --blocks push || exit $?`
 to your hook in that case. It does not guard remote merges; use `lb guard merge` for
 those commands.

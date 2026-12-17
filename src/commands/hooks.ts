@@ -6,23 +6,23 @@ import { ok, type RunResult } from '../result.js';
 import { writeFileAtomic } from '../store.js';
 
 const MARKER = '# leeboard pre-push hook';
-
-function hookOwnership(path: string): 'missing' | 'owned' | 'foreign' {
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (!stat) return 'missing';
-  return stat.isFile() && readFileSync(path, 'utf8').split('\n').includes(MARKER) ? 'owned' : 'foreign';
-}
-
-function renderPrePushHook(toplevel: string): string {
-  const quoted = `'${toplevel.replaceAll("'", "'\\''")}'`;
-  return `#!/bin/sh
+const PRE_PUSH_HOOK = `#!/bin/sh
 ${MARKER}
 if ! command -v lb >/dev/null 2>&1; then
   printf '%s\\n' 'lb pre-push: lb not found on PATH; skipping push hold check' >&2
   exit 0
 fi
-exec lb check --blocks push --cwd ${quoted}
+toplevel=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  printf '%s\\n' 'lb pre-push: could not resolve the Git working tree' >&2
+  exit 1
+}
+exec lb check --blocks push --cwd "$toplevel"
 `;
+
+function hookOwnership(path: string): 'missing' | 'owned' | 'foreign' {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return 'missing';
+  return stat.isFile() && readFileSync(path, 'utf8').split('\n').includes(MARKER) ? 'owned' : 'foreign';
 }
 
 export function hooksCommand(cwd: string, args: string[]): RunResult {
@@ -46,12 +46,11 @@ export function hooksCommand(cwd: string, args: string[]): RunResult {
   if (ownership === 'foreign') {
     throw usageError(`pre-push hook at ${path} is not Leeboard's; add 'lb check --blocks push' to it and propagate its exit status`);
   }
-  const script = renderPrePushHook(repo.toplevel);
   if (ownership === 'owned') {
-    writeFileAtomic(path, script);
+    writeFileAtomic(path, PRE_PUSH_HOOK);
   } else {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path, script, { flag: 'wx', mode: 0o755 });
+    writeFileSync(path, PRE_PUSH_HOOK, { flag: 'wx', mode: 0o755 });
   }
   chmodSync(path, 0o755);
   return ok();
