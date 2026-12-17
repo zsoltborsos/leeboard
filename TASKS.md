@@ -7,16 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T8 Apply the owner's replies within ten minutes
-- Status: doing
-- Updated: 2026-12-17
-- Summary: A cheap ten-minute timer applies the owner's answers to the decisions request.
-
-**Evidence:** answers should not wait a day, and a check that finds no new reply must start no
-agent. Helmraiser task `bosun-apply-replies`, after T7.
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T1 Set the repository's social preview image
 - Status: waiting
 - Updated: 2026-12-16
