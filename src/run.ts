@@ -135,6 +135,7 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   delta: [],
   review: ['mark-seen'],
   check: ['blocks'],
+  guard: [],
   usage: ['since'],
   bosun: ['quick', 'full', 'dry-run', 'runner', 'model', 'thinking', 'memory-root', 'timeout', 'if-changed'],
   project: ['path', 'remote'],
@@ -160,7 +161,7 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, cwd: string): 
 }
 
 async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<RunResult> {
-  const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+  const { values, positionals, tokens } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, tokens: true });
   if (values.help) return ok(USAGE);
   if (values.version) {
     const { version } = JSON.parse(
@@ -228,6 +229,19 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
       return reviewCommand(ctx(), { markSeen: values['mark-seen'], json: values.json });
     case 'check':
       return checkCommand(ctx(), { tag: values.blocks ?? '', json: values.json });
+    case 'guard': {
+      const separator = tokens.find((token) => token.kind === 'option-terminator');
+      const tag = args[0];
+      if (!separator || !tag?.trim() || !argv[separator.index + 1] ||
+          tokens.filter((token) => token.kind === 'positional' && token.index < separator.index).length !== 2) {
+        throw usageError('usage: lb guard <tag> [--cwd <dir>] -- <command> [args…]');
+      }
+      return (await import('./commands/guard.js')).guardCommand({
+        ...readCtx,
+        cwd: values.cwd ? resolve(cwd, values.cwd) : cwd,
+        identity: { harness: null, session: null, origin: 'agent-inferred' },
+      }, tag, argv[separator.index + 1]!, argv.slice(separator.index + 2), cwd, env);
+    }
     case 'usage':
       return usageCommand(home, values);
     case 'bosun':
