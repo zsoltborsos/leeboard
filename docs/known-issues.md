@@ -67,3 +67,29 @@ watermark, so the same reply is processed again on the next tick.
 run directory, runner call, report capture and run record. `deploy/bosun-replies.sh` matches
 the JSON `no new reply` and retry-cap results as literal strings, so changing their wording
 in TypeScript would silently break the script.
+
+## KI-7 — A nightly review that finds a reply waiting drops its new questions but marks the changes seen
+- **Status:** open
+- **Severity:** medium
+- **Discovered:** 2026-12-17
+- **Updated:** 2026-12-17
+- **Summary:** While an owner reply is waiting to be applied, the nightly review leaves the decisions request unchanged but still moves the owner's review cursor, so that night's new questions are lost.
+
+`finishOwnerReview` freezes the request when an owner reply is pending, then writes the
+pointer and advances the owner cursor regardless. A reply stays pending if the review job is
+enabled but the reply timer is not, if the reply hits the three-attempt cap, or in the cases
+in KI-1 and KI-5. The strict report parser makes the cap easy to reach: a report missing one
+question's bullet is an unclean run, even after the agent has acted. Likely fix: do not
+advance the cursor when a frozen run had questions. Until then, enable the review job and the
+reply timer together, or neither.
+
+## KI-8 — Design notes and the apply prompt carry small inaccuracies
+- **Status:** open
+- **Severity:** low
+- **Discovered:** 2026-12-17
+- **Updated:** 2026-12-17
+
+`docs/design.md` section 7 does not list `--apply-replies` among Bosun's lazily loaded
+routes, nor that `brief` and `review` are now loaded on demand. `decisionEvidence` in
+`src/bosun/apply-prompt.ts` matches entries by title, with a special case for one question
+phrasing ("keep or drop … rule?"), instead of relying on the full ids the questions cite.
