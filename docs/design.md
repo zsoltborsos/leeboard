@@ -659,17 +659,22 @@ under `state/bosun/review-<UTC timestamp>-<random hex>/`. A clean runner exit mu
 produce a valid `## Decisions` section. Leeboard, not the agent, then creates or revises
 one global inbox request in place, retaining the original target and all replies. It
 keeps the first five questions and notes any overflow; the report keeps the complete
-list. `state/bosun/owner-review.json` points to the request. If that pointer is missing
-or stale, Leeboard can recover a unique active request by its Bosun finish-session
-attribution, never by title. Explicit `none` closes the request only if it has no replies.
+list. `state/bosun/owner-review.json` records the request id and the delivered run's
+pre-agent log cutoff. If the pointer is missing or stale, Leeboard can recover a unique
+active request by its Bosun finish-session attribution, never by title. Explicit `none`
+closes the request only if it has no replies. Under the store lock, a finish with a
+cutoff older than the last delivery skips both the request and cursor updates.
 
 After request delivery succeeds, the owner cursor advances only to the pre-agent log
 byte offset and does not move backwards. Later events, including the agent's actual
 closures, stay pending. Only request events from the deterministic `bosun` finish
 session are excluded from the owner digest; the inbox and session delivery are unchanged.
 A runner or report failure exits 1 without updating the request, pointer or cursor. It
-does not roll back lifecycle actions the agent already took. A request or pointer write
-failure also exits 1 without acknowledging the backlog. The summary reports logged agent
+does not roll back lifecycle actions the agent already took. Before mutating the request,
+Leeboard records a delivery intent; the resulting request log event proves delivery
+if publishing the pointer fails. If the pointer or cursor update fails after delivery
+is recorded, the command reports the delivery with a warning. The backlog stays pending
+until a later eligible review can update the cursor. The summary reports logged agent
 closures, delivered decisions and the request id (or `none`); `--json` returns the saved run record.
 
 ## 11. Owner review and measurement

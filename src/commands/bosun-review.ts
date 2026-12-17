@@ -91,8 +91,10 @@ export async function bosunReviewCommand(context: FullContext, flags: ReviewFlag
       };
       try {
         delivery = finishOwnerReview(actor, target, parsed, cutoff);
-        decisions = parsed.questions.length;
-        omittedDecisions = parsed.omitted;
+        if (!delivery.superseded) {
+          decisions = parsed.questions.length;
+          omittedDecisions = parsed.omitted;
+        }
       } catch (caught) {
         error = `could not finish owner review: ${caught instanceof Error ? caught.message : String(caught)}`;
       }
@@ -107,9 +109,12 @@ export async function bosunReviewCommand(context: FullContext, flags: ReviewFlag
     closed, decisions, omittedDecisions, ...delivery,
   };
   writeFileSync(join(dir, 'run.json'), JSON.stringify(record, null, 2) + '\n');
+  const superseded = delivery.superseded ? 'A newer review already delivered; nothing to deliver.\n' : '';
+  const summary = `closed ${closed}, decisions ${decisions}, request ${delivery.requestId ?? 'none'}\n`;
+  const diagnostic = error ?? delivery.warning;
   return {
     code: error === null ? 0 : 1,
-    stdout: flags.json ? jsonLine(record) : `closed ${closed}, decisions ${decisions}, request ${delivery.requestId ?? 'none'}\n`,
-    stderr: error === null ? '' : `lb: bosun --review: ${error}; see ${dir}\n`,
+    stdout: flags.json ? jsonLine(record) : summary + superseded,
+    stderr: diagnostic ? `lb: bosun --review: ${diagnostic}; see ${dir}\n` : flags.json ? superseded : '',
   };
 }
