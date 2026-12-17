@@ -163,18 +163,9 @@ export async function bosunFull(ctx: Ctx, options: FullOptions): Promise<FullRes
   // default one and nothing was mirrored yet (no Claude Code on this machine).
   const mirror = scanMirror(memoryRoot, readWatermark(ctx.home), { allowMissing });
   const dir = join(ctx.home, 'state', 'bosun', runId);
-  mkdirSync(join(ctx.home, 'state', 'bosun'), { recursive: true });
-  try {
-    mkdirSync(dir);
-  } catch {
-    throw usageError(`run ${runId} already exists; wait a second and retry`);
-  }
-
-  const logStart = logSize(ctx.home);
+  const promptFile = join(dir, 'prompt.md');
   const actor: Ctx = { ...ctx, identity: { harness: 'bosun', session: runId, origin: 'agent-inferred' } };
-  const quick = bosun(actor);
-
-  const prompt = renderPrompt(readFileSync(PROMPT_TEMPLATE, 'utf8'), {
+  const render = (quick: BosunReport) => renderPrompt(readFileSync(PROMPT_TEMPLATE, 'utf8'), {
     runId,
     today: timestamp(ctx.now).slice(0, 10),
     memoryRoot,
@@ -186,10 +177,25 @@ export async function bosunFull(ctx: Ctx, options: FullOptions): Promise<FullRes
       reason: readSection(entry.body, 'Revoked') ?? '',
     })),
   });
-  const promptFile = join(dir, 'prompt.md');
+  const invoke = (prompt: string) => buildInvocation({ ...invocationBase, promptFile, prompt });
+
+  // Check the very argument we'll send to Codex before creating files or expiring entries.
+  // Preview the quick pass read-only; the real pass below still records the actual changes.
+  const preview = runner === 'codex' ? render({ ...bosun(actor, { dryRun: true }), dryRun: false }) : null;
+  const preflight = preview === null ? null : invoke(preview);
+  mkdirSync(join(ctx.home, 'state', 'bosun'), { recursive: true });
+  try {
+    mkdirSync(dir);
+  } catch {
+    throw usageError(`run ${runId} already exists; wait a second and retry`);
+  }
+
+  const logStart = logSize(ctx.home);
+  const quick = bosun(actor);
+  const prompt = preview ?? render(quick);
   writeFileSync(promptFile, prompt);
 
-  const invocation = buildInvocation({ ...invocationBase, promptFile, prompt });
+  const invocation = preflight ?? invoke(prompt);
   const transcript = join(dir, 'transcript.jsonl');
   const exit = await runAgent(invocation, {
     transcript,

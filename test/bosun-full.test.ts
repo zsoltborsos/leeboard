@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { readWatermark, writeWatermark } from '../src/bosun/mirror.js';
 import { KICKOFF } from '../src/bosun/runner.js';
 import { bosunFull, fullPassNeeded, renderFull } from '../src/commands/bosun-full.js';
@@ -27,7 +28,7 @@ function world(options: { exit?: number; sleepMs?: number; script?: { args: stri
   const home = tempDir('lb-full-home-');
   initStore(home);
   writeEntry(home, sampleEntry({ id: 'rule-stale-0001', title: 'Entry ids are built in src/entry.ts' }));
-  writeEntry(home, sampleEntry({ id: 'hold-lapsed-0002', kind: 'hold', title: 'Lapsed', release: 'r', until: '2026-10-01' }));
+  writeEntry(home, sampleEntry({ id: 'hold-lapsed-0002', kind: 'hold', title: 'Lapsed', release: 'r', until: '2000-01-01' }));
   writeEntry(home, sampleEntry({
     id: 'rule-gone-0003', status: 'revoked', title: 'Always do Y',
     body: 'Why.\n\n## Revoked (2026-10-17T10:00:00Z, user/owner)\nOwner: no longer wanted.\nSee the review.\n',
@@ -280,6 +281,8 @@ describe('lb bosun --full', () => {
       expect(result).toMatchObject({ code: 0, stderr: '' });
       const { runId, dir } = JSON.parse(result.stdout);
       const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+      expect(prompt).toContain('## Expired\n- [hold-lapsed-0002] Lapsed');
+      expect(findEntry(w.home, 'hold-lapsed-0002').status).toBe('expired');
       expect(w.calls()).toEqual([{
         runner: 'codex',
         cwd: w.home,
@@ -303,6 +306,19 @@ describe('lb bosun --full', () => {
         .toEqual({ runId, logOffset: logSize(w.home) });
     });
 
+    it('uses an absolute Codex workspace and agent identity when LEEBOARD_HOME is relative', () => {
+      const w = world();
+      const result = spawnSync(process.execPath, [CLI, ...codexArgs(w.memory)], {
+        cwd: dirname(w.home), env: { ...w.env, LEEBOARD_HOME: `./${basename(w.home)}` }, encoding: 'utf8',
+      });
+      expect(result).toMatchObject({ status: 0, stderr: '' });
+      const [call] = w.calls();
+      expect(call.cwd).toBe(w.home);
+      expect(call.args.slice(call.args.indexOf('-C'), call.args.indexOf('-C') + 2)).toEqual(['-C', w.home]);
+      expect(call.env.LEEBOARD_HOME).toBe(w.home);
+      expect(findEntry(w.home, 'rule-stale-0001').status).toBe('revoked'); // the agent's lb uses the same store
+    });
+
     it.each(['error', 'turn.failed'])('keeps the Codex report but not the new watermark on %s with exit 0', async (type) => {
       const w = world({ script: [] });
       const previous = { '-mnt-p-a/memory/older.md': sha('older') };
@@ -317,13 +333,18 @@ describe('lb bosun --full', () => {
       expect(existsSync(join(w.home, 'state', 'bosun', 'last-clean.json'))).toBe(false);
     });
 
-    it('refuses an oversized Codex prompt without starting the agent or advancing the watermark', async () => {
+    it('refuses an oversized Codex prompt before changing the store or starting the agent', async () => {
       const w = world({ script: [] });
       for (let i = 0; i < 32; i++) {
         writeFileSync(join(w.memory, '-mnt-p-a', 'memory', `extra-${i}.md`), 'é'.repeat(2048));
       }
+      const log = join(w.home, 'log.jsonl');
+      const hold = join(w.home, 'global', 'entries', 'hold-lapsed-0002.md');
+      const before = [readFileSync(log, 'utf8'), readFileSync(hold, 'utf8')];
       const result = await lb(codexArgs(w.memory), { ...w.env, LEEBOARD_HOME: w.home });
       expect(result).toMatchObject({ code: EXIT.USAGE, stderr: expect.stringMatching(/\d+ bytes; codex.*limit 120000/) });
+      expect([readFileSync(log, 'utf8'), readFileSync(hold, 'utf8')]).toEqual(before);
+      expect(existsSync(join(w.home, 'state', 'bosun'))).toBe(false);
       expect(existsSync(w.env.FAKE_RUNNER_LOG!)).toBe(false);
       expect(readWatermark(w.home)).toEqual({});
     });

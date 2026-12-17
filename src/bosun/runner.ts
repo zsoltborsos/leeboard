@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { EXIT, LeeboardError } from '../errors.js';
 
 export const KICKOFF = 'Run the Bosun full pass now.';
@@ -94,15 +95,17 @@ const SPECS = {
           EXIT.USAGE,
         );
       }
+      // Resolve before changing cwd: Codex's -C and the agent's lb both need the same store.
+      const home = resolve(input.home);
       return {
         command: 'codex',
         args: [
           'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
-          '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-C', input.home, '-m', input.model,
+          '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-C', home, '-m', input.model,
           ...(input.thinking === undefined ? [] : ['-c', `model_reasoning_effort=${input.thinking}`]), prompt,
         ],
-        env,
-        cwd: input.home,
+        env: { ...env, LEEBOARD_HOME: home },
+        cwd: home,
       };
     },
     parse: parseCodex,
