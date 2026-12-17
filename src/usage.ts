@@ -17,6 +17,7 @@ export interface BriefUsageLine {
   ms?: number;
   entries: number;
   chars: number;
+  dropped?: number;
 }
 
 export interface CheckUsageLine {
@@ -35,7 +36,7 @@ export interface CheckUsageLine {
 export type UsageLine = BriefUsageLine | CheckUsageLine;
 
 export type UsageDetails =
-  | { command: 'brief'; entries: number; chars: number }
+  | { command: 'brief'; entries: number; chars: number; dropped: number }
   | { command: 'check'; tag: string; blocked: boolean; guard?: boolean };
 
 /**
@@ -62,7 +63,7 @@ export function appendUsage(ctx: Ctx, project: string | null, details: UsageDeta
     };
     let record: UsageLine =
       details.command === 'brief'
-        ? { ...base, command: 'brief', entries: details.entries, chars: details.chars }
+        ? { ...base, command: 'brief', entries: details.entries, chars: details.chars, dropped: details.dropped }
         : { ...base, command: 'check', tag: details.tag, blocked: details.blocked, guard: details.guard };
 
     // Only `cwd` is allowed to shrink, and only the JSON payload, never the caller's value.
@@ -102,7 +103,11 @@ function parseUsageLine(raw: string): UsageLine | null {
   };
   if (obj.command === 'brief') {
     if (!isNonNegativeInteger(obj.entries) || !isNonNegativeInteger(obj.chars)) return null;
-    return { ...common, command: 'brief', entries: obj.entries, chars: obj.chars };
+    if (obj.dropped !== undefined && !isNonNegativeInteger(obj.dropped)) return null;
+    return {
+      ...common, command: 'brief', entries: obj.entries, chars: obj.chars,
+      ...(obj.dropped === undefined ? {} : { dropped: obj.dropped }),
+    };
   }
   if (obj.command === 'check') {
     if (typeof obj.tag !== 'string' || typeof obj.blocked !== 'boolean') return null;
