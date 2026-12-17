@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { basename, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../src/entry.js';
+import { APPLY_PROMPT_TEMPLATE, parseApplyReport, renderApplyPrompt } from '../src/bosun/apply-prompt.js';
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../src/bosun/review-prompt.js';
 import { finishOwnerReview, readOpenDecisionsRequest, readPendingOwnerReplies } from '../src/bosun/owner-decisions.js';
 import { closeRequest, createEntry, replyToRequest } from '../src/change.js';
@@ -83,6 +84,51 @@ describe('review prompt and decisions', () => {
     '## Decisions\nnone\n## Other\n## Decisions\nnone', '## Decisions\n```\n- Quoted?\n```',
   ])('rejects malformed decisions: %j', (report) => {
     expect(parseDecisions(report)).toBeNull();
+  });
+});
+
+describe('apply prompt and report', () => {
+  it('numbers the decisions and includes only their named entries and the new eligible replies', () => {
+    const hold = sampleEntry({ id: 'hold-wait-1000', kind: 'hold', title: 'Wait', release: 'Checks pass' });
+    const rule = sampleEntry({ id: 'rule-blue-2000', title: 'Use the blue widget', body: '```\nLook here\n```' });
+    const exact = sampleEntry({ id: 'rule-tone-3000', title: 'Quiet hours' });
+    const unrelated = sampleEntry({ id: 'rule-noise-4000', title: 'Another thing' });
+    const ambiguous = sampleEntry({ id: 'rule-duplicate-5000', title: 'Wait' });
+    const decisions = `- Keep ${hold.id}?\n- Keep or drop the blue widget rule?\n- Change QUIET HOURS?\n- Keep Wait?\n- Drop rule-missing-1234?\n\n1 more question is in the run report.`;
+    const request = sampleEntry({ id: 'request-owner-decisions-6000', kind: 'request', to: 'any', body: decisions + '\nOld reply text' });
+    const template = readFileSync(APPLY_PROMPT_TEMPLATE, 'utf8');
+    const { prompt, questionCount } = renderApplyPrompt(template, { request, decisions, replies: [
+      { timestamp: '2026-10-18T01:02:03Z', ordinal: 1, harness: 'user', session: 'user', text: 'Keep the first' },
+      { timestamp: '2026-10-18T01:02:03Z', ordinal: 2, harness: 'pi', session: 'owner', text: 'Drop the second' },
+    ] }, [hold, rule, exact, unrelated, ambiguous]);
+    expect(questionCount).toBe(5);
+    expect(prompt.startsWith(template.trimEnd())).toBe(true);
+    for (const text of [request.id, hold.id, 'Checks pass', '2. Keep or drop the blue widget rule?', rule.id, exact.id,
+      '````markdown', 'Decision target: ambiguous entry', 'rule-missing-1234: no matching entry']) expect(prompt).toContain(text);
+    expect(prompt.indexOf('Keep the first')).toBeLessThan(prompt.indexOf('Drop the second'));
+    for (const text of [unrelated.id, ambiguous.id, 'Old reply text', '6.']) expect(prompt).not.toContain(text);
+  });
+
+  it('distinguishes mixed, complete and unconfirmed reports', () => {
+    expect(parseApplyReport('## Applied\n- 1: Kept the hold\n\n## Unclear\n- 2: Which rule?', 2)).toEqual({
+      appliedText: '- 1: Kept the hold', unclearText: '- 2: Which rule?', applied: true, allApplied: false,
+    });
+    const complete = '~~~\n## Applied\nnone\n~~~\n## Applied\n- 1: Kept it\n- 2: Dropped it\n## Unclear\nnone';
+    expect(parseApplyReport(complete, 2)).toMatchObject({ applied: true, allApplied: true });
+    expect(parseApplyReport(complete, 3)).toMatchObject({ applied: true, allApplied: false });
+    expect(parseApplyReport('  Applied.\n', 1)).toMatchObject({ appliedText: 'none', unclearText: expect.stringContaining('> Applied.'),
+      applied: false, allApplied: false });
+    expect(parseApplyReport('## Applied\nnone\n## Unclear\n- 1: Which rule?', 1)).toMatchObject({ applied: false, allApplied: false });
+  });
+
+  it.each([
+    'Applied it.', 'Applied.\nMore detail', '## Applied\nnone', '## Applied\n\n## Unclear\nnone',
+    '```\n## Applied\n- 1: Kept it\n```\n## Unclear\nnone', '## Applied\nnone\n## Applied\nnone\n## Unclear\nnone',
+    '## Applied\nnone\n## Unclear\nnone\n## Unclear\nnone', '## Applied\n- 1: Kept\n## Unclear\n- 1: Unknown',
+    '## Applied\n- 3: Out of range\n## Unclear\nnone', '## Applied\n    - 1: Indented\n## Unclear\nnone',
+    '## Applied\n- 1:   \n## Unclear\nnone', '## Applied\nnone\n- 1: Changed\n## Unclear\nnone',
+  ])('rejects malformed apply reports: %j', (report) => {
+    expect(parseApplyReport(report, 2)).toBeNull();
   });
 });
 

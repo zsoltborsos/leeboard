@@ -8,7 +8,7 @@ import { fenced } from './prompt.js';
 export const REVIEW_PROMPT_TEMPLATE = fileURLToPath(new URL('../../bosun/review-prompt.md', import.meta.url));
 
 /** Level-two sections, ending at the next level one or two. Duplicates are ambiguous. */
-function sections(report: string): Map<string, string | null> {
+export function sections(report: string): Map<string, string | null> {
   const lines = report.replace(/\r\n/g, '\n').split('\n');
   const result = new Map<string, string | null>();
   let fence: string | undefined;
