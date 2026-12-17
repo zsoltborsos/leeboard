@@ -8,7 +8,7 @@ import type { Ctx } from '../src/context.js';
 import type { Entry } from '../src/entry.js';
 import { logSize, readCursor, readReviewCursor } from '../src/log.js';
 import { addProject } from '../src/projects.js';
-import { scopeDir, writeEntry } from '../src/store.js';
+import { findEntry, scopeDir, uniqueEntryIdsByHash, writeEntry } from '../src/store.js';
 import { commitFile, makeRepo, sampleEntry, tempDir } from './helpers.js';
 
 const NOW = new Date('2026-10-17T12:00:00Z');
@@ -22,6 +22,10 @@ function put(home: string, overrides: Partial<Entry>): Entry {
   const entry = sampleEntry({ created: FRESH, updated: FRESH, ...overrides });
   writeEntry(home, entry);
   return entry;
+}
+
+function textFor(ctx: Ctx): string {
+  return renderBrief(brief(ctx), uniqueEntryIdsByHash(ctx.home));
 }
 
 describe('brief', () => {
@@ -50,28 +54,60 @@ describe('brief', () => {
     put(home, { id: 'handoff-c-0012', kind: 'handoff', scope: 'machine', to: 'session:C', title: 'Other session' });
     put(home, { id: 'handoff-done-0013', kind: 'handoff', status: 'done', to: 'harness:pi', title: 'Already acked' });
 
-    expect(renderBrief(brief(ctxFor(home, repo)))).toBe(`# Leeboard: project alpha
+    expect(textFor(ctxFor(home, repo))).toBe(`# Leeboard: project alpha
 
 ## Holds
-- [hold-global-0002] Freeze deploys — release: the owner says so
-- [hold-no-runs-0001] No Helmraiser runs — release: tunnel closed — until: 2026-11-03 — blocks: helmraiser-run (untouched 10 days)
+- [0002] Freeze deploys — release: the owner says so
+- [0001] No Helmraiser runs — release: tunnel closed — until: 2026-11-03 — blocks: helmraiser-run (untouched 10 days)
 
 ## Grants
-- [grant-api-0005] Api merges — holder: api-93
+- [0005] Api merges — holder: api-93
 
 ## Rules
-- [rule-laptop-0008] Android builds freeze the laptop (machine)
-- [rule-local-0007] Run lint first
-- [rule-pipefail-0006] Set pipefail (global)
+- [0008] Android builds freeze the laptop (machine)
+- [0007] Run lint first
+- [0006] Set pipefail (global)
 
 ## References
-- [reference-prod-date-000b] Prod date is uutils (global)
+- [000b] Prod date is uutils (global)
 
 ## Inbox
-- [handoff-any-0010] handoff to any: Anyone can pick up
-- [handoff-b-0011] handoff to session:B: Picked by session
-- [handoff-continue-000c] handoff to harness:pi: Continue the Expo step
-- [request-review-000d] request to project:alpha: Review branch Z
+- [0010] handoff to any: Anyone can pick up
+- [0011] handoff to session:B: Picked by session
+- [000c] handoff to harness:pi: Continue the Expo step
+- [000d] request to project:alpha: Review branch Z
+`);
+    expect(findEntry(home, '0007').id).toBe('rule-local-0007');
+  });
+
+  it('prints full IDs for shared hashes, even when the other file is invisible or unreadable', () => {
+    const home = tempDir();
+    put(home, { id: 'rule-first-0001', title: 'First rule' });
+    put(home, { id: 'rule-second-0001', scope: 'machine', title: 'Second rule' });
+    put(home, { id: 'rule-third-0002', title: 'Third rule' });
+    put(home, { id: 'rule-fourth-0003', title: 'Fourth rule' });
+    put(home, { id: 'rule-revoked-0002', scope: 'project:beta', status: 'revoked', title: 'Invisible rule' });
+    writeFileSync(join(scopeDir(home, 'project:beta'), 'rule-broken-0003.md'), 'broken');
+
+    expect(textFor(ctxFor(home, tempDir()))).toBe(`# Leeboard: no registered project
+
+## Rules
+- [rule-first-0001] First rule (global)
+- [rule-fourth-0003] Fourth rule (global)
+- [rule-second-0001] Second rule (machine)
+- [rule-third-0002] Third rule (global)
+`);
+  });
+
+  it('prints the full ID when a filename prefix takes precedence over the hash', () => {
+    const home = tempDir();
+    put(home, { id: 'rule-one-0001', title: 'Visible rule' });
+    put(home, { id: '0001-other-0002', scope: 'project:beta', title: 'Another rule' });
+    expect(findEntry(home, '0001').id).toBe('0001-other-0002');
+    expect(textFor(ctxFor(home, tempDir()))).toBe(`# Leeboard: no registered project
+
+## Rules
+- [rule-one-0001] Visible rule (global)
 `);
   });
 
@@ -79,9 +115,9 @@ describe('brief', () => {
     const home = tempDir();
     put(home, { id: 'hold-a-0001', kind: 'hold', title: 'Seven', release: 'r', updated: '2026-10-10T12:00:00Z' });
     put(home, { id: 'hold-b-0002', kind: 'hold', title: 'Six', release: 'r', updated: '2026-10-11T12:00:00Z' });
-    const text = renderBrief(brief(ctxFor(home, tempDir())));
-    expect(text).toContain('[hold-a-0001] Seven — release: r (untouched 7 days)');
-    expect(text).toContain('[hold-b-0002] Six — release: r\n');
+    const text = textFor(ctxFor(home, tempDir()));
+    expect(text).toContain('[0001] Seven — release: r (untouched 7 days)');
+    expect(text).toContain('[0002] Six — release: r\n');
   });
 
   it('says so when the project is unregistered, with a registration hint inside a git repository', () => {
@@ -90,21 +126,21 @@ describe('brief', () => {
     put(home, { id: 'rule-pipefail-0006', title: 'Set pipefail' });
     put(home, { id: 'rule-local-0007', scope: 'project:alpha', title: 'Belongs to alpha' });
 
-    expect(renderBrief(brief(ctxFor(home, repo)))).toBe(`# Leeboard: no registered project
+    expect(textFor(ctxFor(home, repo))).toBe(`# Leeboard: no registered project
 This git repository is unregistered. Register it: lb project add <name> --path ${repo}
 
 ## Rules
-- [rule-pipefail-0006] Set pipefail (global)
+- [0006] Set pipefail (global)
 `);
   });
 
   it('has no registration hint outside git', () => {
     const home = tempDir();
     put(home, { id: 'rule-pipefail-0006', title: 'Set pipefail' });
-    expect(renderBrief(brief(ctxFor(home, tempDir())))).toBe(`# Leeboard: no registered project
+    expect(textFor(ctxFor(home, tempDir()))).toBe(`# Leeboard: no registered project
 
 ## Rules
-- [rule-pipefail-0006] Set pipefail (global)
+- [0006] Set pipefail (global)
 `);
   });
 
@@ -235,30 +271,30 @@ describe('brief size', () => {
     const home = tempDir();
     put(home, { id: 'hold-must-see-0001', kind: 'hold', title: 'The hold that must survive', release: 'told' });
     for (let i = 0; i < rules; i++) {
-      put(home, { id: `rule-number-${String(i).padStart(4, '0')}`, title: `Rule number ${i} with a reasonably descriptive title` });
+      put(home, { id: `rule-number-${(0x1000 + i).toString(16)}`, title: `Rule number ${i} with a reasonably descriptive title` });
     }
     for (let i = 0; i < references; i++) {
-      put(home, { id: `reference-number-${String(i).padStart(4, '0')}`, kind: 'reference', title: `Reference number ${i} with a reasonably descriptive title` });
+      put(home, { id: `reference-number-${(0x2000 + i).toString(16)}`, kind: 'reference', title: `Reference number ${i} with a reasonably descriptive title` });
     }
     return home;
   }
 
   it('stays at or under 8,000 characters, trimming the longest section with a count of what is left out', () => {
-    const text = renderBrief(brief(ctxFor(bulkStore(300, 0), tempDir())));
+    const text = textFor(ctxFor(bulkStore(300, 0), tempDir()));
     expect(text.length).toBeLessThanOrEqual(8000);
     expect(text).toContain('The hold that must survive');
 
-    const listed = (text.match(/^- \[rule-number-/gm) ?? []).length;
+    const listed = (text.match(/^- \[[0-9a-f]{4}\] Rule number /gm) ?? []).length;
     const more = Number(/… (\d+) more — lb list/.exec(text)?.[1]);
     expect(listed).toBeGreaterThan(50);
     expect(listed + more).toBe(300);
   });
 
   it('trims several large sections evenly rather than emptying one', () => {
-    const text = renderBrief(brief(ctxFor(bulkStore(200, 200), tempDir())));
+    const text = textFor(ctxFor(bulkStore(200, 200), tempDir()));
     expect(text.length).toBeLessThanOrEqual(8000);
-    const rules = (text.match(/^- \[rule-number-/gm) ?? []).length;
-    const references = (text.match(/^- \[reference-number-/gm) ?? []).length;
+    const rules = (text.match(/^- \[[0-9a-f]{4}\] Rule number /gm) ?? []).length;
+    const references = (text.match(/^- \[[0-9a-f]{4}\] Reference number /gm) ?? []).length;
     expect(rules).toBeGreaterThan(30);
     expect(references).toBeGreaterThan(30);
     expect(Math.abs(rules - references)).toBeLessThanOrEqual(10);
@@ -269,7 +305,7 @@ describe('brief size', () => {
     const home = bulkStore(200, 200);
     const caller = ctxFor(home, tempDir());
     createEntry(caller, { kind: 'rule', title: 'Unseen' });
-    const text = renderBrief(brief(caller));
+    const text = textFor(caller);
     expect(text.length).toBeLessThanOrEqual(8000);
     expect(text).toContain('…');
     expect(text).toContain('The hold that must survive');
@@ -282,7 +318,7 @@ describe('brief size', () => {
     const caller = ctxFor(home, tempDir());
     createEntry(caller, { kind: 'rule', title: 'Unseen' });
     writeFileSync(join(scopeDir(home, 'global'), 'rule-broken.md'), 'broken');
-    const { text, entries } = renderBriefWithCount(brief(caller));
+    const { text, entries } = renderBriefWithCount(brief(caller), uniqueEntryIdsByHash(home));
     expect(text.length).toBeLessThanOrEqual(8000);
     expect(text).toContain('…');
     expect(text).toContain('Owner review: 1 new since the last review — run `lb review`');
@@ -291,9 +327,11 @@ describe('brief size', () => {
   });
 
   it('counts the entries the trimmed text shows, not the entries it was given', () => {
-    const data = brief(ctxFor(bulkStore(300, 0), tempDir()));
-    const { text, entries } = renderBriefWithCount(data);
-    expect(text).toBe(renderBrief(data));
+    const home = bulkStore(300, 0);
+    const data = brief(ctxFor(home, tempDir()));
+    const ids = uniqueEntryIdsByHash(home);
+    const { text, entries } = renderBriefWithCount(data, ids);
+    expect(text).toBe(renderBrief(data, ids));
     expect(data.holds.length + data.rules.length).toBe(301);
     expect(entries).toBeGreaterThan(0);
     expect(entries).toBeLessThan(301);
@@ -310,7 +348,7 @@ describe('brief size', () => {
     put(home, { id: 'reference-one-0001', kind: 'reference', title: 'A reference' });
     put(home, { id: 'handoff-one-0001', kind: 'handoff', title: 'A handoff', to: 'any' });
 
-    const { text, entries } = renderBriefWithCount(brief(ctxFor(home, repo)));
+    const { text, entries } = renderBriefWithCount(brief(ctxFor(home, repo)), uniqueEntryIdsByHash(home));
     expect(text).toContain('- TASKS.md:');
     expect(entries).toBe(4);
     expect(entries).toBe((text.match(/^- \[/gm) ?? []).length);
@@ -319,7 +357,7 @@ describe('brief size', () => {
   it('clips a single enormous title', () => {
     const home = tempDir();
     put(home, { id: 'rule-long-0001', title: 'x'.repeat(5000) });
-    const text = renderBrief(brief(ctxFor(home, tempDir())));
+    const text = textFor(ctxFor(home, tempDir()));
     expect(text.length).toBeLessThan(500);
     expect(text).toContain('…');
   });

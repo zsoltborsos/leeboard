@@ -74,6 +74,22 @@ function entryFiles(home: string, scope: string): string[] {
   }
 }
 
+/** Filename-based lookup for brief IDs: null means a hash is ambiguous or shadowed. */
+export function uniqueEntryIdsByHash(home: string): Map<string, string | null> {
+  const ids = new Map<string, string | null>();
+  for (const scope of allScopes(home)) {
+    for (const file of entryFiles(home, scope)) {
+      const id = file.slice(0, -'.md'.length);
+      const hash = /-([0-9a-f]{4})$/.exec(id)?.[1];
+      if (hash) ids.set(hash, ids.has(hash) ? null : id);
+      // findEntry tries exact and prefix matches before looking at suffixes.
+      const prefix = /^([0-9a-f]{4})/.exec(id)?.[1];
+      if (prefix) ids.set(prefix, null);
+    }
+  }
+  return ids;
+}
+
 export function writeEntry(home: string, entry: Entry, previousScope?: string): void {
   writeFileAtomic(join(scopeDir(home, entry.scope), `${entry.id}.md`), serializeEntry(entry));
   if (previousScope !== undefined && previousScope !== entry.scope) {

@@ -50,7 +50,7 @@ describe('acceptance: two sessions sharing one store', () => {
     const briefB = await run(sessionB, 'brief');
     expect(briefB.code).toBe(0);
     expect(briefB.out).toContain('# Leeboard: project P');
-    expect(briefB.out).toContain(`## Holds\n- [${holdId}] No Helmraiser runs while the tunnel is open — release: tunnel closed — blocks: helmraiser-run`);
+    expect(briefB.out).toContain(`## Holds\n- [${holdId.slice(-4)}] No Helmraiser runs while the tunnel is open — release: tunnel closed — blocks: helmraiser-run`);
     expect(await run(sessionB, 'delta')).toEqual({ code: 0, out: '', err: '' });
 
     // A adds a rule: B's delta shows it, A's own delta does not.
@@ -79,7 +79,7 @@ describe('acceptance: two sessions sharing one store', () => {
     expect(handoff.code).toBe(0);
     const id = idOf(handoff);
 
-    expect((await run(sessionB, 'brief')).out).toContain(`## Inbox\n- [${id}] handoff to harness:pi: Continue the Expo 55 step`);
+    expect((await run(sessionB, 'brief')).out).toContain(`## Inbox\n- [${id.slice(-4)}] handoff to harness:pi: Continue the Expo 55 step`);
     expect((await run(sessionA, 'brief')).out).not.toContain('## Inbox');
 
     expect((await run(sessionB, 'ack', id)).code).toBe(0);

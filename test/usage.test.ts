@@ -10,7 +10,7 @@ import type { Entry } from '../src/entry.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
 import { logSize, readCursor } from '../src/log.js';
 import { addProject } from '../src/projects.js';
-import { scopeDir, writeEntry } from '../src/store.js';
+import { scopeDir, uniqueEntryIdsByHash, writeEntry } from '../src/store.js';
 import {
   appendUsage,
   readUsage,
@@ -177,7 +177,7 @@ describe('brief and check recording', () => {
     expect(result).toMatchObject({ code: 0, stderr: '' });
     const data = JSON.parse(result.stdout) as BriefData;
     expect(data).toEqual(brief(ctx));
-    const text = renderBrief(data);
+    const text = renderBrief(data, uniqueEntryIdsByHash(home));
     expect(result.stdout).toBe(JSON.stringify(data) + '\n');
     expect(result.stdout.length).not.toBe(text.length);
     expect(readUsage(home)).toEqual([expect.objectContaining({ command: 'brief', entries: 1, chars: text.length })]);
@@ -208,7 +208,7 @@ describe('brief and check recording', () => {
 
     const result = briefCommand(ctx, {});
     expect(result).toMatchObject({ code: 0, stderr: '' });
-    expect(result.stdout).toBe(renderBrief(brief(ctx)));
+    expect(result.stdout).toBe(renderBrief(brief(ctx), uniqueEntryIdsByHash(home)));
     expect(result.stdout.length).toBeLessThanOrEqual(8000);
     const visible = (result.stdout.match(/^- \[/gm) ?? []).length;
     expect(visible).toBeGreaterThan(0);
@@ -289,7 +289,7 @@ describe('brief and check recording', () => {
     expect(secondBrief).toEqual(firstBrief);
     expect(brief(ctx)).toEqual(firstData);
     if (json) expect(JSON.parse(secondBrief.stdout)).toEqual(firstData);
-    else expect(secondBrief.stdout).toBe(renderBrief(firstData));
+    else expect(secondBrief.stdout).toBe(renderBrief(firstData, uniqueEntryIdsByHash(home)));
     expect(secondCheck).toEqual(firstCheck);
   });
 

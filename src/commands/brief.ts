@@ -8,7 +8,7 @@ import { logSize, writeCursor } from '../log.js';
 import { showsOwnerReview } from '../policy.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 import { addressedToMe, isInboxId, viewFor } from '../scope.js';
-import { listEntries, listEntriesWithDiagnostics } from '../store.js';
+import { listEntries, listEntriesWithDiagnostics, uniqueEntryIdsByHash } from '../store.js';
 import { appendUsage } from '../usage.js';
 import { renderReviewDigest, review, reviewCounts, type ReviewCounts } from './review.js';
 
@@ -87,7 +87,7 @@ export function brief(ctx: Ctx): BriefData {
  */
 export function briefCommand(ctx: Ctx, flags: { json?: boolean }): RunResult {
   const data = brief(ctx);
-  const { text, entries } = renderBriefWithCount(data);
+  const { text, entries } = renderBriefWithCount(data, uniqueEntryIdsByHash(ctx.home));
   appendUsage(ctx, data.project, { command: 'brief', entries, chars: text.length });
   return ok(flags.json ? jsonLine(data) : text);
 }
@@ -120,34 +120,41 @@ interface Section {
 }
 
 /** Markdown, at most 8,000 characters: the longest section is trimmed until it fits. */
-export function renderBrief(data: BriefData): string {
-  return renderBriefWithCount(data).text;
+export function renderBrief(data: BriefData, idsByHash?: ReadonlyMap<string, string | null>): string {
+  return renderBriefWithCount(data, idsByHash).text;
 }
 
 /**
  * `renderBrief`, plus how many entries the text shows after trimming: entry lines only,
  * never headings, omission notices or repo-state lines.
  */
-export function renderBriefWithCount(data: BriefData): { text: string; entries: number } {
+export function renderBriefWithCount(
+  data: BriefData,
+  idsByHash?: ReadonlyMap<string, string | null>,
+): { text: string; entries: number } {
   const header = [`# Leeboard: ${data.project ? `project ${data.project}` : 'no registered project'}`];
   if (data.unregisteredRepo) {
     header.push(`This git repository is unregistered. Register it: lb project add <name> --path ${data.unregisteredRepo}`);
   }
   const scopeSuffix = (entry: Summary) => (scopeProject(entry.scope) !== null ? '' : ` (${entry.scope})`);
+  const displayId = (id: string) => {
+    const hash = id.slice(-4);
+    return idsByHash?.get(hash) === id ? hash : id;
+  };
 
   const entrySections: Section[] = [
     {
       title: 'Holds',
       lines: data.holds.map(
         (hold) =>
-          `- [${hold.id}] ${describeHold(hold)}` +
+          `- [${displayId(hold.id)}] ${describeHold(hold)}` +
           (hold.untouchedDays === undefined ? '' : ` (untouched ${plural(hold.untouchedDays, 'day')})`),
       ),
     },
-    { title: 'Grants', lines: data.grants.map((grant) => `- [${grant.id}] ${grant.title} — holder: ${grant.holder}`) },
-    { title: 'Rules', lines: data.rules.map((rule) => `- [${rule.id}] ${rule.title}${scopeSuffix(rule)}`) },
-    { title: 'References', lines: data.references.map((ref) => `- [${ref.id}] ${ref.title}${scopeSuffix(ref)}`) },
-    { title: 'Inbox', lines: data.inbox.map((item) => `- [${item.id}] ${item.kind} to ${item.to}: ${item.title}`) },
+    { title: 'Grants', lines: data.grants.map((grant) => `- [${displayId(grant.id)}] ${grant.title} — holder: ${grant.holder}`) },
+    { title: 'Rules', lines: data.rules.map((rule) => `- [${displayId(rule.id)}] ${rule.title}${scopeSuffix(rule)}`) },
+    { title: 'References', lines: data.references.map((ref) => `- [${displayId(ref.id)}] ${ref.title}${scopeSuffix(ref)}`) },
+    { title: 'Inbox', lines: data.inbox.map((item) => `- [${displayId(item.id)}] ${item.kind} to ${item.to}: ${item.title}`) },
   ].map(({ title, lines }) => ({ title, lines: lines.map(clip), dropped: 0 }));
   const sections: Section[] = [
     ...entrySections,
