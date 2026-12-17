@@ -85,11 +85,12 @@ export function brief(ctx: Ctx): BriefData {
  * The CLI entry point for `brief`: gather and render, then record the call. The usage
  * write is best-effort; JSON mode still records the rendered text's size and count.
  */
-export function briefCommand(ctx: Ctx, flags: { json?: boolean }): RunResult {
+export function briefCommand(ctx: Ctx, flags: { json?: boolean }, startedAt = performance.now()): RunResult {
   const data = brief(ctx);
   const { text, entries } = renderBriefWithCount(data, uniqueEntryIdsByHash(ctx.home));
-  appendUsage(ctx, data.project, { command: 'brief', entries, chars: text.length });
-  return ok(flags.json ? jsonLine(data) : text);
+  const output = ok(flags.json ? jsonLine(data) : text);
+  appendUsage(ctx, data.project, { command: 'brief', entries, chars: text.length }, startedAt);
+  return output;
 }
 
 function repoState(now: Date, repo: GitRepo | null): RepoFileState[] {

@@ -157,15 +157,16 @@ function requireFlagsApply(command: string, values: Record<string, unknown>): vo
 }
 
 export async function run(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<RunResult> {
+  const startedAt = performance.now();
   try {
-    return await dispatch(argv, env, cwd);
+    return await dispatch(argv, env, cwd, startedAt);
   } catch (error) {
     const code = error instanceof LeeboardError ? error.exitCode : EXIT.USAGE;
     return { code, stdout: '', stderr: `lb: ${error instanceof Error ? error.message : String(error)}\n` };
   }
 }
 
-async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<RunResult> {
+async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, startedAt: number): Promise<RunResult> {
   const { values, positionals, tokens } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, tokens: true });
   if (values.help) return ok(USAGE);
   if (values.version) {
@@ -227,13 +228,13 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
       });
 
     case 'brief':
-      return briefCommand(ctx(), { json: values.json });
+      return briefCommand(ctx(), { json: values.json }, startedAt);
     case 'delta':
       return deltaCommand(ctx(), { json: values.json });
     case 'review':
       return reviewCommand(ctx(), { markSeen: values['mark-seen'], json: values.json });
     case 'check':
-      return checkCommand(ctx(), { tag: values.blocks ?? '', json: values.json });
+      return checkCommand(ctx(), { tag: values.blocks ?? '', json: values.json }, startedAt);
     case 'guard': {
       const separator = tokens.find((token) => token.kind === 'option-terminator');
       const tag = args[0];
@@ -245,7 +246,7 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
         ...readCtx,
         cwd: values.cwd ? resolve(cwd, values.cwd) : cwd,
         identity: resolveIdentity(values, env),
-      }, tag, argv[separator.index + 1]!, argv.slice(separator.index + 2), cwd, env);
+      }, tag, argv[separator.index + 1]!, argv.slice(separator.index + 2), cwd, env, startedAt);
     }
     case 'hooks':
       return (await import('./commands/hooks.js')).hooksCommand(values.cwd ? resolve(cwd, values.cwd) : cwd, args);

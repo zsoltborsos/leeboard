@@ -14,6 +14,7 @@ export interface BriefUsageLine {
   session: string | null;
   project: string | null;
   cwd: string;
+  ms?: number;
   entries: number;
   chars: number;
 }
@@ -25,6 +26,7 @@ export interface CheckUsageLine {
   session: string | null;
   project: string | null;
   cwd: string;
+  ms?: number;
   tag: string;
   blocked: boolean;
   guard?: boolean;
@@ -41,7 +43,7 @@ export type UsageDetails =
  * swallowed: `brief` and `check` are on every session's hot path and their output and
  * exit code must not depend on telemetry. No subprocesses, no network.
  */
-export function appendUsage(ctx: Ctx, project: string | null, details: UsageDetails): void {
+export function appendUsage(ctx: Ctx, project: string | null, details: UsageDetails, startedAt: number): void {
   try {
     assertNoCredentials({
       session: ctx.identity.session ?? undefined,
@@ -56,6 +58,7 @@ export function appendUsage(ctx: Ctx, project: string | null, details: UsageDeta
       session: ctx.identity.session,
       project,
       cwd: ctx.cwd,
+      ms: Math.floor(performance.now() - startedAt),
     };
     let record: UsageLine =
       details.command === 'brief'
@@ -92,8 +95,11 @@ function parseUsageLine(raw: string): UsageLine | null {
   const obj = value as Record<string, unknown>;
   if (typeof obj.ts !== 'string' || Number.isNaN(Date.parse(obj.ts))) return null;
   if (!isNullableString(obj.harness) || !isNullableString(obj.session) || !isNullableString(obj.project)) return null;
-  if (typeof obj.cwd !== 'string') return null;
-  const common = { ts: obj.ts, harness: obj.harness, session: obj.session, project: obj.project, cwd: obj.cwd };
+  if (typeof obj.cwd !== 'string' || (obj.ms !== undefined && !isNonNegativeInteger(obj.ms))) return null;
+  const common = {
+    ts: obj.ts, harness: obj.harness, session: obj.session, project: obj.project, cwd: obj.cwd,
+    ...(obj.ms === undefined ? {} : { ms: obj.ms }),
+  };
   if (obj.command === 'brief') {
     if (!isNonNegativeInteger(obj.entries) || !isNonNegativeInteger(obj.chars)) return null;
     return { ...common, command: 'brief', entries: obj.entries, chars: obj.chars };

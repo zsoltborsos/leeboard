@@ -29,11 +29,10 @@ export function check(ctx: Ctx, tag: string): CheckData {
 }
 
 /** Query and record the call best-effort, owning the CLI output and exit code. */
-export function checkCommand(ctx: Ctx, { tag, json }: { tag: string; json?: boolean }): RunResult {
+export function checkCommand(ctx: Ctx, { tag, json }: { tag: string; json?: boolean }, startedAt = performance.now()): RunResult {
   const data = check(ctx, tag);
   const blocked = data.holds.length > 0 || data.unreadable.length > 0;
-  appendUsage(ctx, data.project, { command: 'check', tag, blocked });
-  return result(blocked ? EXIT.CHECK_BLOCKED : 0, json ? jsonLine([
+  const output = result(blocked ? EXIT.CHECK_BLOCKED : 0, json ? jsonLine([
     ...data.holds,
     ...data.unreadable.map(({ path, error }) => ({
       id: basename(path, '.md'),
@@ -43,6 +42,8 @@ export function checkCommand(ctx: Ctx, { tag, json }: { tag: string; json?: bool
       unreadable: true,
     })),
   ]) : renderCheck(data.holds, data.unreadable));
+  appendUsage(ctx, data.project, { command: 'check', tag, blocked }, startedAt);
+  return output;
 }
 
 /** One line per blocking hold or unreadable hold file; empty when none. */

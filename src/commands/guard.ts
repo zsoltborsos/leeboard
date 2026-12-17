@@ -8,17 +8,17 @@ import { check, renderCheck } from './check.js';
 
 export function guardCommand(
   ctx: Ctx, tag: string, executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv,
+  startedAt = performance.now(),
 ): RunResult {
   const { project, holds, unreadable } = check(ctx, tag);
   const blocked = holds.length > 0 || unreadable.length > 0;
-  appendUsage(ctx, project, { command: 'check', tag, blocked, guard: true });
-  if (blocked) {
-    return {
-      code: EXIT.CHECK_BLOCKED,
-      stdout: '',
-      stderr: `lb guard: ${tag} is blocked by an active hold\n${renderCheck(holds, unreadable)}`,
-    };
-  }
+  const refusal = blocked ? {
+    code: EXIT.CHECK_BLOCKED,
+    stdout: '',
+    stderr: `lb guard: ${tag} is blocked by an active hold\n${renderCheck(holds, unreadable)}`,
+  } : null;
+  appendUsage(ctx, project, { command: 'check', tag, blocked, guard: true }, startedAt);
+  if (refusal) return refusal;
 
   try {
     const child = spawnSync(executable, args, { cwd, env, stdio: 'inherit', shell: false });

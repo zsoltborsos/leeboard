@@ -40,8 +40,11 @@ function rawLines(home: string): any[] {
 describe('usage writer', () => {
   it('writes every field for a brief record, with identity and project', () => {
     const home = tempDir();
-    appendUsage(ctxFor(home, '/work/x', 'A', 'pi'), 'P', { command: 'brief', entries: 3, chars: 42 });
-    expect(rawLines(home)).toEqual([
+    appendUsage(ctxFor(home, '/work/x', 'A', 'pi'), 'P', { command: 'brief', entries: 3, chars: 42 }, performance.now() - 25);
+    const records = rawLines(home);
+    expect(Number.isInteger(records[0].ms)).toBe(true);
+    expect(records[0].ms).toBeGreaterThanOrEqual(25);
+    expect(records).toEqual([
       {
         ts: '2026-10-17T12:00:00Z',
         command: 'brief',
@@ -51,14 +54,18 @@ describe('usage writer', () => {
         cwd: '/work/x',
         entries: 3,
         chars: 42,
+        ms: expect.any(Number),
       },
     ]);
   });
 
   it('writes every field for a check record, with null identity and project', () => {
     const home = tempDir();
-    appendUsage(ctxFor(home, '/work/y', null, null), null, { command: 'check', tag: 'push', blocked: true });
-    expect(rawLines(home)).toEqual([
+    appendUsage(ctxFor(home, '/work/y', null, null), null, { command: 'check', tag: 'push', blocked: true }, performance.now());
+    const records = rawLines(home);
+    expect(Number.isInteger(records[0].ms)).toBe(true);
+    expect(records[0].ms).toBeGreaterThanOrEqual(0);
+    expect(records).toEqual([
       {
         ts: '2026-10-17T12:00:00Z',
         command: 'check',
@@ -68,6 +75,7 @@ describe('usage writer', () => {
         cwd: '/work/y',
         tag: 'push',
         blocked: true,
+        ms: expect.any(Number),
       },
     ]);
   });
@@ -75,8 +83,8 @@ describe('usage writer', () => {
   it('appends: a second write keeps the first record', () => {
     const home = tempDir();
     const ctx = ctxFor(home, '/work/x');
-    appendUsage(ctx, 'P', { command: 'brief', entries: 1, chars: 10 });
-    appendUsage(ctx, 'P', { command: 'check', tag: 'merge', blocked: false });
+    appendUsage(ctx, 'P', { command: 'brief', entries: 1, chars: 10 }, performance.now());
+    appendUsage(ctx, 'P', { command: 'check', tag: 'merge', blocked: false }, performance.now());
     const records = rawLines(home);
     expect(records).toHaveLength(2);
     expect(records[0]).toMatchObject({ command: 'brief', entries: 1, chars: 10 });
@@ -86,8 +94,8 @@ describe('usage writer', () => {
   it('round-trips ordinary and guarded checks without adding a marker to ordinary checks', () => {
     const home = tempDir();
     const ctx = ctxFor(home, '/work/x');
-    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: false });
-    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: true, guard: true });
+    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: false }, performance.now());
+    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: true, guard: true }, performance.now());
     const records = rawLines(home);
     expect(records).toHaveLength(2);
     expect(records[0]).not.toHaveProperty('guard');
@@ -98,7 +106,7 @@ describe('usage writer', () => {
   it('creates state/ lazily', () => {
     const home = tempDir();
     expect(existsSync(join(home, 'state'))).toBe(false);
-    appendUsage(ctxFor(home, '/work/x'), null, { command: 'brief', entries: 0, chars: 0 });
+    appendUsage(ctxFor(home, '/work/x'), null, { command: 'brief', entries: 0, chars: 0 }, performance.now());
     expect(existsSync(join(home, 'state'))).toBe(true);
     expect(existsSync(usagePath(home))).toBe(true);
   });
@@ -106,7 +114,7 @@ describe('usage writer', () => {
   it('shortens a long multibyte cwd to a valid JSON line under 4 KB with a final newline', () => {
     const home = tempDir();
     const cwd = 'dir-é/sub-'.repeat(2000);
-    appendUsage(ctxFor(home, cwd), 'P', { command: 'brief', entries: 0, chars: 0 });
+    appendUsage(ctxFor(home, cwd), 'P', { command: 'brief', entries: 0, chars: 0 }, performance.now());
     const text = readFileSync(usagePath(home), 'utf8');
     expect(text.endsWith('\n')).toBe(true);
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThan(4096);
@@ -118,26 +126,26 @@ describe('usage writer', () => {
 
   it('silently skips credential-like text without persisting anything', () => {
     const home = tempDir();
-    expect(() => appendUsage(ctxFor(home, `ghp_${'a1b2c3d4e5'.repeat(3)}`), null, { command: 'brief', entries: 0, chars: 0 })).not.toThrow();
+    expect(() => appendUsage(ctxFor(home, `ghp_${'a1b2c3d4e5'.repeat(3)}`), null, { command: 'brief', entries: 0, chars: 0 }, performance.now())).not.toThrow();
     expect(existsSync(usagePath(home))).toBe(false);
   });
 
   it('swallows a directory-creation failure when state is a regular file', () => {
     const home = tempDir();
     writeFileSync(join(home, 'state'), 'not a directory');
-    expect(() => appendUsage(ctxFor(home, '/work/x'), null, { command: 'brief', entries: 0, chars: 0 })).not.toThrow();
+    expect(() => appendUsage(ctxFor(home, '/work/x'), null, { command: 'brief', entries: 0, chars: 0 }, performance.now())).not.toThrow();
     expect(readFileSync(join(home, 'state'), 'utf8')).toBe('not a directory');
   });
 
   it('swallows an append failure when usage.jsonl is a directory', () => {
     const home = tempDir();
     mkdirSync(usagePath(home), { recursive: true });
-    expect(() => appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x', blocked: false })).not.toThrow();
+    expect(() => appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x', blocked: false }, performance.now())).not.toThrow();
   });
 
   it('skips a record whose non-cwd field cannot fit even with an empty cwd', () => {
     const home = tempDir();
-    appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x'.repeat(5000), blocked: false });
+    appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x'.repeat(5000), blocked: false }, performance.now());
     expect(existsSync(usagePath(home))).toBe(false);
   });
 
@@ -439,10 +447,13 @@ describe('usage report', () => {
       JSON.stringify({ ...checkRecord(), blocked: 'yes' }),
       JSON.stringify({ ...checkRecord(), tag: 7 }),
       JSON.stringify({ command: 'delta' }),
-      JSON.stringify(checkRecord()),
+      JSON.stringify({ ...briefRecord(), ms: -1 }),
+      JSON.stringify({ ...checkRecord(), ms: 0.5 }),
+      JSON.stringify({ ...briefRecord(), ms: '0' }),
+      JSON.stringify(checkRecord({ ms: 0 })),
     ];
     writeFileSync(usagePath(home), junk.join('\n') + '\n');
-    expect(readUsage(home).map((record) => record.command)).toEqual(['brief', 'check']);
+    expect(readUsage(home)).toEqual([briefRecord(), checkRecord({ ms: 0 })]);
   });
 
   it('ignores a partial trailing record', () => {
@@ -536,6 +547,13 @@ describe('lb usage end to end', () => {
     expect((await lb(home, ['check', '--blocks', 'deploy'], { env: b, cwd: repo })).code).toBe(0);
     expect((await lb(home, ['hold', '--title', 'No deploys', '--release', 'r', '--blocks', 'deploy'], { env: a, cwd: repo })).code).toBe(0);
     expect((await lb(home, ['check', '--blocks', 'deploy'], { env: b, cwd: repo })).code).toBe(3);
+
+    const records = rawLines(home);
+    expect(records.map((record) => record.command)).toEqual(['brief', 'brief', 'check', 'check']);
+    for (const { ms } of records) {
+      expect(Number.isInteger(ms)).toBe(true);
+      expect(ms).toBeGreaterThanOrEqual(0);
+    }
 
     const report = JSON.parse((await lb(home, ['usage', '--json'], { cwd: repo })).out);
     expect(report.brief.calls).toEqual({ count: 2, n: 2, lowSample: true });
