@@ -17,7 +17,7 @@ export function guardCommand(
     stdout: '',
     stderr: `lb guard: ${tag} is blocked by an active hold\n${renderCheck(holds, unreadable)}`,
   } : null;
-  appendUsage(ctx, project, { command: 'check', tag, blocked, guard: true }, startedAt);
+  appendUsage(ctx, project, { command: 'check', tag, blocked, holds: holds.map(({ id }) => id), guard: true }, startedAt);
   if (refusal) return refusal;
 
   try {

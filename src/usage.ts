@@ -30,6 +30,7 @@ export interface CheckUsageLine {
   ms?: number;
   tag: string;
   blocked: boolean;
+  holds?: string[];
   guard?: boolean;
 }
 
@@ -37,7 +38,7 @@ export type UsageLine = BriefUsageLine | CheckUsageLine;
 
 export type UsageDetails =
   | { command: 'brief'; entries: number; chars: number; dropped: number }
-  | { command: 'check'; tag: string; blocked: boolean; guard?: boolean };
+  | { command: 'check'; tag: string; blocked: boolean; holds: string[]; guard?: boolean };
 
 /**
  * Append one best-effort usage record. Any failure, including credential-like text, is
@@ -52,6 +53,9 @@ export function appendUsage(ctx: Ctx, project: string | null, details: UsageDeta
       cwd: ctx.cwd,
       ...(details.command === 'check' ? { tag: details.tag } : {}),
     });
+    if (details.command === 'check' && details.blocked) {
+      for (const id of details.holds) assertNoCredentials({ hold: id });
+    }
 
     const base = {
       ts: timestamp(ctx.now),
@@ -64,7 +68,10 @@ export function appendUsage(ctx: Ctx, project: string | null, details: UsageDeta
     let record: UsageLine =
       details.command === 'brief'
         ? { ...base, command: 'brief', entries: details.entries, chars: details.chars, dropped: details.dropped }
-        : { ...base, command: 'check', tag: details.tag, blocked: details.blocked, guard: details.guard };
+        : {
+          ...base, command: 'check', tag: details.tag, blocked: details.blocked, guard: details.guard,
+          ...(details.blocked ? { holds: details.holds } : {}),
+        };
 
     // Only `cwd` is allowed to shrink, and only the JSON payload, never the caller's value.
     let text = JSON.stringify(record) + '\n';
@@ -111,8 +118,12 @@ function parseUsageLine(raw: string): UsageLine | null {
   }
   if (obj.command === 'check') {
     if (typeof obj.tag !== 'string' || typeof obj.blocked !== 'boolean') return null;
+    const { holds } = obj;
+    if (holds !== undefined && (!obj.blocked || !Array.isArray(holds) ||
+      !holds.every((id) => typeof id === 'string' && id.length > 0))) return null;
     return {
       ...common, command: 'check', tag: obj.tag, blocked: obj.blocked,
+      ...(holds === undefined ? {} : { holds }),
       ...(typeof obj.guard === 'boolean' ? { guard: obj.guard } : {}),
     };
   }

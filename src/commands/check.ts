@@ -42,7 +42,7 @@ export function checkCommand(ctx: Ctx, { tag, json }: { tag: string; json?: bool
       unreadable: true,
     })),
   ]) : renderCheck(data.holds, data.unreadable));
-  appendUsage(ctx, data.project, { command: 'check', tag, blocked }, startedAt);
+  appendUsage(ctx, data.project, { command: 'check', tag, blocked, holds: data.holds.map(({ id }) => id) }, startedAt);
   return output;
 }
 

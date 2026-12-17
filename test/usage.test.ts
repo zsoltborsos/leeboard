@@ -62,7 +62,7 @@ describe('usage writer', () => {
 
   it('writes every field for a check record, with null identity and project', () => {
     const home = tempDir();
-    appendUsage(ctxFor(home, '/work/y', null, null), null, { command: 'check', tag: 'push', blocked: true }, performance.now());
+    appendUsage(ctxFor(home, '/work/y', null, null), null, { command: 'check', tag: 'push', blocked: true, holds: ['hold-freeze-0001'] }, performance.now());
     const records = rawLines(home);
     expect(Number.isInteger(records[0].ms)).toBe(true);
     expect(records[0].ms).toBeGreaterThanOrEqual(0);
@@ -76,6 +76,7 @@ describe('usage writer', () => {
         cwd: '/work/y',
         tag: 'push',
         blocked: true,
+        holds: ['hold-freeze-0001'],
         ms: expect.any(Number),
       },
     ]);
@@ -85,7 +86,7 @@ describe('usage writer', () => {
     const home = tempDir();
     const ctx = ctxFor(home, '/work/x');
     appendUsage(ctx, 'P', { command: 'brief', entries: 1, chars: 10, dropped: 0 }, performance.now());
-    appendUsage(ctx, 'P', { command: 'check', tag: 'merge', blocked: false }, performance.now());
+    appendUsage(ctx, 'P', { command: 'check', tag: 'merge', blocked: false, holds: [] }, performance.now());
     const records = rawLines(home);
     expect(records).toHaveLength(2);
     expect(records[0]).toMatchObject({ command: 'brief', entries: 1, chars: 10, dropped: 0 });
@@ -95,12 +96,14 @@ describe('usage writer', () => {
   it('round-trips ordinary and guarded checks without adding a marker to ordinary checks', () => {
     const home = tempDir();
     const ctx = ctxFor(home, '/work/x');
-    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: false }, performance.now());
-    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: true, guard: true }, performance.now());
+    const holds = ['hold-freeze-0002', 'hold-release-window-0001'];
+    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: false, holds: [] }, performance.now());
+    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: true, holds, guard: true }, performance.now());
     const records = rawLines(home);
     expect(records).toHaveLength(2);
     expect(records[0]).not.toHaveProperty('guard');
-    expect(records[1]).toMatchObject({ command: 'check', tag: 'push', blocked: true, guard: true });
+    expect(records[0]).not.toHaveProperty('holds');
+    expect(records[1]).toMatchObject({ command: 'check', tag: 'push', blocked: true, holds, guard: true });
     expect(readUsage(home)).toEqual(records);
   });
 
@@ -131,6 +134,15 @@ describe('usage writer', () => {
     expect(existsSync(usagePath(home))).toBe(false);
   });
 
+  it('skips records with credential-like or oversized hold ids', () => {
+    const home = tempDir();
+    const ctx = ctxFor(home, '/work/x');
+    for (const id of [`hold-ghp_${'a1b2c3d4e5'.repeat(3)}-0001`, `hold-${'x'.repeat(5000)}-0001`]) {
+      appendUsage(ctx, null, { command: 'check', tag: 'push', blocked: true, holds: ['hold-safe-0002', id] }, performance.now());
+      expect(existsSync(usagePath(home))).toBe(false);
+    }
+  });
+
   it('swallows a directory-creation failure when state is a regular file', () => {
     const home = tempDir();
     writeFileSync(join(home, 'state'), 'not a directory');
@@ -141,12 +153,12 @@ describe('usage writer', () => {
   it('swallows an append failure when usage.jsonl is a directory', () => {
     const home = tempDir();
     mkdirSync(usagePath(home), { recursive: true });
-    expect(() => appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x', blocked: false }, performance.now())).not.toThrow();
+    expect(() => appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x', blocked: false, holds: [] }, performance.now())).not.toThrow();
   });
 
   it('skips a record whose non-cwd field cannot fit even with an empty cwd', () => {
     const home = tempDir();
-    appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x'.repeat(5000), blocked: false }, performance.now());
+    appendUsage(ctxFor(home, '/work/x'), null, { command: 'check', tag: 'x'.repeat(5000), blocked: false, holds: [] }, performance.now());
     expect(existsSync(usagePath(home))).toBe(false);
   });
 
@@ -255,6 +267,7 @@ describe('brief and check recording', () => {
     expect(JSON.parse(clear.stdout)).toEqual([]);
     expect(readUsage(home)).toHaveLength(1);
     expect(readUsage(home)[0]).toMatchObject({ command: 'check', tag: 'deploy', blocked: false, project: 'P' });
+    expect(rawLines(home)[0]).not.toHaveProperty('holds');
 
     const hold = createEntry(ctx, { kind: 'hold', title: 'No deploys', release: 'r', blocks: ['deploy'] });
     const blocked = checkCommand(ctx, { tag: 'deploy', json: true });
@@ -263,7 +276,7 @@ describe('brief and check recording', () => {
     expect(JSON.parse(blocked.stdout)).toEqual([expect.objectContaining({ id: hold.id })]);
     const records = readUsage(home);
     expect(records).toHaveLength(2);
-    expect(records[1]).toMatchObject({ command: 'check', tag: 'deploy', blocked: true });
+    expect(records[1]).toMatchObject({ command: 'check', tag: 'deploy', blocked: true, holds: [hold.id] });
 
     const otherTag = checkCommand(ctx, { tag: 'helmraiser-run', json: true });
     expect(otherTag.code).toBe(0);
@@ -286,7 +299,55 @@ describe('brief and check recording', () => {
       title: `Unreadable hold file: ${path} — could not be parsed: entry has no frontmatter`,
       release: 'fix or remove this file', unreadable: true,
     }]);
-    expect(readUsage(home)).toEqual([expect.objectContaining({ command: 'check', tag: 'push', blocked: true })]);
+    expect(readUsage(home)).toEqual([expect.objectContaining({ command: 'check', tag: 'push', blocked: true, holds: [] })]);
+  });
+
+  it('records only real holds, in check output order, when unreadable files also block', () => {
+    const { home, repo } = projectWorld();
+    const ctx = ctxFor(home, repo);
+    const holds = ['No deploys', 'No production changes'].map((title) =>
+      createEntry(ctx, { kind: 'hold', title, scope: 'global', release: 'r', blocks: ['deploy'] }));
+    writeFileSync(join(scopeDir(home, 'global'), 'hold-broken.md'), 'broken');
+
+    const blocked = checkCommand(ctx, { tag: 'deploy', json: true });
+    expect(blocked).toMatchObject({ code: 3, stderr: '' });
+    const items = JSON.parse(blocked.stdout) as Array<{ id: string; unreadable?: boolean }>;
+    expect(items).toHaveLength(3);
+    expect(items.at(-1)).toMatchObject({ id: 'hold-broken', unreadable: true });
+    const ids = items.filter((item) => !item.unreadable).map(({ id }) => id);
+    expect(ids.toSorted()).toEqual(holds.map(({ id }) => id).toSorted());
+    expect(rawLines(home)).toEqual([expect.objectContaining({ blocked: true, holds: ids })]);
+  });
+
+  it('records guard checks before the child runs and identifies only readable blockers', async () => {
+    const { home, repo } = projectWorld();
+    const script = `
+      const record = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(usagePath(home))}, 'utf8'));
+      process.exit(record.command === 'check' && record.tag === 'push' && record.guard === true &&
+        record.blocked === false && !('holds' in record) && Number.isInteger(record.ms) && record.ms >= 0 ? 17 : 99);
+    `;
+    const guard = () => lb(home, ['guard', 'push', '--', process.execPath, '-e', script], { cwd: repo });
+    expect(await guard()).toEqual({ code: 17, out: '', err: '' });
+
+    const hold = sampleEntry({ id: 'hold-freeze-0001', kind: 'hold', release: 'r', blocks: ['push'] });
+    writeEntry(home, hold);
+    expect(await guard()).toEqual({
+      code: 3, out: '', err: `lb guard: push is blocked by an active hold\n- [${hold.id}] Sample — release: r — blocks: push\n`,
+    });
+    const dir = scopeDir(home, 'global');
+    rmSync(join(dir, `${hold.id}.md`));
+    const path = join(dir, 'hold-broken.md');
+    writeFileSync(path, 'broken');
+    expect(await guard()).toEqual({
+      code: 3, out: '', err: `lb guard: push is blocked by an active hold\n- ${path} — could not be parsed: entry has no frontmatter — fix or remove this file\n`,
+    });
+    const records = rawLines(home);
+    expect(records).toEqual([
+      expect.objectContaining({ command: 'check', guard: true, blocked: false }),
+      expect.objectContaining({ command: 'check', guard: true, blocked: true, holds: [hold.id] }),
+      expect.objectContaining({ command: 'check', guard: true, blocked: true, holds: [] }),
+    ]);
+    expect(readUsage(home)).toEqual(records);
   });
 
   it('still rejects a blank tag, without recording', () => {
@@ -460,10 +521,15 @@ describe('usage report', () => {
       JSON.stringify({ ...briefRecord(), ms: '0' }),
       JSON.stringify({ ...briefRecord(), dropped: -1 }),
       JSON.stringify({ ...briefRecord(), dropped: null }),
-      JSON.stringify(checkRecord({ ms: 0 })),
+      JSON.stringify({ ...checkRecord(), blocked: true, holds: 'hold-freeze-0001' }),
+      JSON.stringify({ ...checkRecord(), blocked: true, holds: [7] }),
+      JSON.stringify({ ...checkRecord(), blocked: true, holds: [''] }),
+      JSON.stringify({ ...checkRecord(), holds: [] }),
+      JSON.stringify(checkRecord({ blocked: true, ms: 0 })),
+      JSON.stringify(checkRecord({ blocked: true })),
     ];
     writeFileSync(usagePath(home), junk.join('\n') + '\n');
-    expect(readUsage(home)).toEqual([briefRecord(), checkRecord({ ms: 0 })]);
+    expect(readUsage(home)).toEqual([briefRecord(), checkRecord({ blocked: true, ms: 0 }), checkRecord({ blocked: true })]);
   });
 
   it('ignores a partial trailing record', () => {
