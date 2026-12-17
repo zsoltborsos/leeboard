@@ -1,3 +1,4 @@
+import { parseRequestReplies, type RequestReply, requestIdsIn } from './bosun/owner-replies.js';
 import type { Author, Entry, Harness } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
 
@@ -11,17 +12,31 @@ export type PolicyAction =
 
 const OWNER_ONLY_HARNESS_DENY: readonly Harness[] = ['bosun', 'helmraiser', 'external'];
 const UNATTENDED_RUNNERS: readonly Harness[] = ['helmraiser'];
-const OWNER_REVIEW: readonly Harness[] = ['claude-code', 'pi', 'funkyoctopus', 'user'];
+const OWNER_REVIEW: readonly string[] = ['claude-code', 'pi', 'funkyoctopus', 'user'];
+
+interface RevokeEvidence {
+  reason: string;
+  findExact: (id: string) => Entry | undefined;
+  wasLogged: (id: string, reply: RequestReply) => boolean;
+}
+
+function citesOwnerReply(evidence: RevokeEvidence): boolean {
+  return requestIdsIn(evidence.reason).some((id) => {
+    const entry = evidence.findExact(id);
+    return entry?.kind === 'request' && entry.author.harness === 'bosun'
+      && parseRequestReplies(entry.body).replies.some((reply) => showsOwnerReview(reply) && evidence.wasLogged(id, reply));
+  });
+}
 
 /**
  * Helmraiser may not create or touch holds or grants, and may only revoke, supersede or
- * revise entries written by its own non-null session. Bosun may not revoke user-stated
- * entries. An external author (a tool writing for an outside person) may only create
+ * revise entries written by its own non-null session. Bosun needs a cited request with
+ * a logged owner reply to revoke user-stated entries. An external author (a tool writing for an outside person) may only create
  * requests, never user-stated. Bosun, Helmraiser and external authors may not purge
  * entries, remove projects or rename projects.
  * Callers still validate applicability and perform changes.
  */
-export function requirePermission(identity: Author, request: PolicyAction): void {
+export function requirePermission(identity: Author, request: PolicyAction, revokeEvidence?: RevokeEvidence): void {
   if (!('entry' in request)) {
     const { action } = request;
     const harness = identity.harness;
@@ -47,6 +62,7 @@ export function requirePermission(identity: Author, request: PolicyAction): void
     return;
   }
   if (identity.harness === 'bosun' && action === 'revoke' && entry.author.origin === 'user-stated') {
+    if (revokeEvidence && citesOwnerReply(revokeEvidence)) return;
     throw new LeeboardError(
       `cannot revoke ${entry.id}: Bosun may not revoke a user-stated entry; supersede it or flag it in the report`,
       EXIT.NOT_PERMITTED,
@@ -73,6 +89,6 @@ function requireExternalPermission(identity: Author, action: EntryAction, entry:
 }
 
 /** Anonymous and unattended callers do not see the owner's review digest. */
-export function showsOwnerReview(identity: Author): boolean {
+export function showsOwnerReview(identity: { harness: string | null }): boolean {
   return identity.harness !== null && OWNER_REVIEW.includes(identity.harness);
 }

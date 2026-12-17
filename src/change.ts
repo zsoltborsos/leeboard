@@ -1,8 +1,9 @@
+import { replyWasLogged } from './bosun/owner-replies.js';
 import type { Ctx } from './context.js';
 import { assertNoCredentials } from './credentials.js';
 import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, projectScope, type RevisionBefore, type Status, timestamp } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
-import { type LogEvent, type LogLine, logChange } from './log.js';
+import { type LogEvent, type LogLine, logChange, readLogSince } from './log.js';
 import { type EntryAction, type PolicyAction, requirePermission } from './policy.js';
 import { resolveProject } from './projects.js';
 import { appendRevision, createEntryFile, deleteEntryFiles, findEntry, listEntries, scopeDir, withRevisionLock, writeEntry } from './store.js';
@@ -292,7 +293,20 @@ type Transition = 'release' | 'ack' | 'close' | 'reply' | 'revoke';
 
 function transitionLocked(ctx: Ctx, store: StoreChange, idPrefix: string, action: Transition, text?: string): Entry {
   const entry = store.find(idPrefix);
-  requirePermission(ctx.identity, { action, entry });
+  let lines: LogLine[] | undefined;
+  requirePermission(ctx.identity, { action, entry }, action === 'revoke' && text !== undefined ? {
+    reason: text,
+    findExact(id) {
+      try {
+        const cited = store.find(id);
+        return cited.id === id ? cited : undefined;
+      } catch (error) {
+        if (!(error instanceof LeeboardError) || error.exitCode !== EXIT.UNKNOWN_ID) throw error;
+        return undefined;
+      }
+    },
+    wasLogged: (id, reply) => replyWasLogged(lines ??= readLogSince(ctx.home, 0).lines, id, reply),
+  } : undefined);
   requireApplies(entry, action, ctx.now);
   apply(ctx, entry, action, text);
   store.save(entry, CHANGES[action].to ? 'status' : 'updated');
