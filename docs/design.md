@@ -292,8 +292,8 @@ add/list remain identity-free; Bosun carries the startup environment and cwd for
 option parsing, shared usage text, identity and clock context, routing, help/version,
 and thrown-error mapping. Entry writes and `init` live in `src/commands/write.ts`;
 creation and revision share one flag-to-field mapping, and creation aliases use the
-same create command with their kind. Write and project command modules load
-only on their respective routes, not on the brief/delta/check hot path. Bosun's command
+same create command with their kind. Write, project, guard and hooks command modules
+load only on their own routes, not on the brief/delta/check hot path. Bosun's command
 loads its full-pass module lazily, only for `--full`, keeping runner code off that path.
 `src/result.ts` supplies `RunResult`, `result(code, stdout)`, `ok(stdout)` and
 `jsonLine(data)`. Shared `usageError(message)` in `src/errors.ts` constructs usage
@@ -320,6 +320,10 @@ lb init
 lb brief   [--cwd]               session-start orientation
 lb delta   [--cwd]               entries changed since this session's cursor
 lb check   --blocks <tag> [--cwd]  exit 3 if an active hold blocks the tag
+lb guard   <tag> [--cwd <dir>] -- <command> [args…]
+                                run a command only if its tag is clear
+lb hooks   install|remove [--cwd <dir>]
+                                manage Leeboard's Git pre-push hook
 lb review  [--mark-seen] [--json] owner digest of changes; marks it seen only on request
 lb usage   [--since <ISO date>]  observed brief and check usage
 
@@ -355,10 +359,11 @@ both text and JSON. These reads never expire entries or write the store or log.
 A list filtered by author (`--session`, `--harness`) shows every status unless
 `--status` is given, since it answers "what did this run write".
 
-**Exit codes.** 0 success, 1 usage error, 2 credential rejected, 3 `check` blocked, 4
-unknown or ambiguous id, 5 disallowed transition, 6 not permitted.
+**Exit codes.** 0 success, 1 usage error, 2 credential rejected, 3 `check` or `guard`
+blocked, 4 unknown or ambiguous id, 5 disallowed transition, 6 not permitted. When the
+check clears, `guard` uses the child and launch statuses below.
 
-### 7.1 `lb check`
+### 7.1 `lb check`, `lb guard` and `lb hooks`
 
 `lb check --blocks <tag>` reads only hold-prefixed files in the scopes covering the
 directory (global, machine and the current project, when registered). It exits 3 and
@@ -373,6 +378,24 @@ synthetic hold per unreadable file, with `id`, `kind: "hold"`, a `title` that na
 path and the parse error, `release: "fix or remove this file"` and `unreadable: true`.
 
 `check` needs no identity. It records a usage line (section 11).
+
+`lb guard <tag> [--cwd <dir>] -- <command> [args…]` applies the same check before
+starting the command. The `--` is required; the executable and all its arguments
+follow it. `--cwd` selects where to look up holds, not where the command runs. If blocked,
+`guard` exits 3 without starting the command and prints a refusal followed by the
+plain `check` output, all on stderr. Otherwise it runs the command directly (no
+shell) in the invocation directory with inherited stdin, stdout and stderr. It
+returns the command's status, `128 + signal number` if it dies by signal, or 127
+with an `lb:` diagnostic if it cannot start. Guard uses no identity and records an
+anonymous check usage line with `guard: true`, not the command or its arguments.
+
+`lb hooks install [--cwd <dir>]` writes an executable `pre-push` hook using Git's
+effective hooks directory (`core.hooksPath` if set). The hook runs `lb check --blocks push`
+for the repository top level recorded at installation and returns the check's exit
+status. If `lb` is not on `PATH`, it warns on stderr and allows the push. Reinstalling
+replaces only Leeboard's marked hook. If there is another hook, add
+`lb check --blocks push || exit $?` to it instead. `lb hooks remove [--cwd <dir>]`
+removes only a marked Leeboard hook. Both operations require a Git working tree.
 
 ### 7.2 `lb delta` and `lb review`
 
@@ -395,7 +418,8 @@ the agent fetch anything else when it judges it useful.
 | Moment | What the agent gets | Triggered by |
 |---|---|---|
 | Session start, after `/clear`, after compaction | The **brief** | An instruction in the shared agent instructions, or a hook |
-| Before a guarded action (push, merge, deploy, queueing unattended work) | Nothing unless an active hold blocks it | The instruction to run `lb check --blocks <tag>` |
+| Before a guarded action (push, merge, deploy) | The command runs, or the hold is shown and the action is refused | `lb guard <tag> -- <command>`; `lb hooks install` also makes push holds binding when Git runs the hook and `lb` is on `PATH` |
+| Before dispatching unattended work | A refusal if the runner's tag is blocked | The runner's own `lb check` gate |
 | Whenever the agent judges it useful | Full entry text, search, what changed since its brief | `lb show`, `lb search`, `lb delta` |
 | Learning something that passes the admission test | A new entry | The agent, guided by the `memory` skill |
 
@@ -425,11 +449,12 @@ Passing no session id (as a sub-agent brief should) leaves every cursor alone.
 subprocess except `git` for project resolution. They should answer well under 200 ms.
 There is no daemon.
 
-**Accepted trade-off.** A hold placed by another session after your brief is not pushed
-to you. You meet it when you run `lb check` before the guarded action, or at your next
-brief. Holds are about actions, and the check sits at action time. Holds are advisory in
-interactive sessions; an unattended runner that gates on `lb check` makes them binding
-for its own queue.
+**Accepted trade-off.** A hold placed after your brief is not pushed to you. Run
+pushes, merges and deploys through `lb guard <tag> -- <command>` to enforce holds
+at action time. `lb hooks install` makes push holds binding for the repository when
+Git runs the hook and `lb` is on `PATH`, even for pushes not run through `guard`.
+The Git hook does not guard remote merges. An unattended runner's `lb check` gate
+still makes holds binding for its own queue.
 
 ## 9. Harness integration
 
@@ -439,8 +464,9 @@ The base integration needs no harness code:
 
 - **Shared agent instructions** (`AGENTS.md`, `CLAUDE.md` or equivalent): run `lb brief`
   at session start and after `/clear`, and after compaction only if no brief was
-  injected; run `lb check --blocks <tag>` before a push, merge, deploy or queueing
-  unattended work; pass the harness and session id. README has a ready-to-paste section.
+  injected; pass the harness and session id to `lb brief`. Run pushes, merges and
+  deploys through `lb guard <tag> -- <command>` and install the pre-push hook where
+  pushes should be gated by Git. README has a ready-to-paste section.
 - **Skill `memory`** (`skills/memory`): the admission test, which kind to write, scopes,
   and how to release, ack, reply, revoke, supersede and revise.
 - **Skill `catchup`** (`skills/catchup`): answers "what next?" from `TASKS.md` and
@@ -607,7 +633,8 @@ owner replies in plain words ("drop 3, fix 5") and the agent applies it.
 
 **Measurement.** There is no "was this helpful?" prompt. `lb brief` and `lb check` each
 append one record (time, harness, session, project, directory, and entry count and size
-or tag and outcome) to `state/usage.jsonl`. The write is best-effort and never changes
+or tag and outcome) to `state/usage.jsonl`. `lb guard` counts as an anonymous check,
+marked with `guard: true`. The write is best-effort and never changes
 the command's output or exit code; a record containing credential-like text is dropped.
 `lb usage [--since <ISO date or timestamp>]` reports, for brief and check separately:
 calls, distinct sessions, anonymous calls (no session id), sessions by harness, calls by
@@ -623,8 +650,9 @@ session records for that.
 1. `machine` scope stays separate from `global`.
 2. The store's git repository pushes to a private remote.
 3. A hold untouched for seven days is flagged.
-4. No per-turn injection, no plugin, no extension. Session-start and pre-action steps are
-   instruction-driven and measured, with hooks only where measurement showed an agent
-   skipping a step (after compaction, and at sub-agent start).
+4. No per-turn injection, no plugin, no extension. Session-start steps are
+   instruction-driven and measured, with harness hooks after compaction and at sub-agent
+   start. `lb guard` enforces holds at action time, and Git's optional pre-push hook
+   enforces push holds without a harness-specific gate.
 5. The line budget is 40 index lines per scope. Revisit when a scope passes about 35.
 6. Bosun may revise or supersede an owner's entry but never revoke it.

@@ -33,6 +33,10 @@ First public release.
 - `lb brief`, a session-start orientation, and `lb delta`, what other sessions changed
   since this session's brief.
 - `lb check --blocks <tag>`, a gate that exits 3 while an active hold blocks the tag.
+- `lb guard <tag> -- <command>` runs the command only when the hold check clears,
+  relays the command's exit status, and records the check as guarded.
+- `lb hooks install|remove` manages a Git pre-push hook that enforces push holds,
+  preserving any existing hook not owned by Leeboard.
 - `lb purge <id>…` and `lb purge --closed [--days <n>]`: delete entries for good, on the
   owner's word, logging one `purged` line. Bosun and unattended runners cannot purge.
 - `lb list` and `lb search` show active entries only; `--all` adds closed ones. A list

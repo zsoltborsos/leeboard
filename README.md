@@ -17,7 +17,8 @@ librarian, Bosun, keeps the store small and current.
   only grants, rules and references to fit a 12,000-character budget; holds, the inbox and
   repo state stay visible even if the brief goes over budget.
 - **Coordination, not just memory.** A hold ("no deploys while the migration runs") can
-  block an action: gates run `lb check --blocks deploy` and stop on exit 3.
+  stop an action run through `lb guard deploy -- ./deploy.sh`. Install the Git pre-push
+  hook with `lb hooks install` to enforce push holds in a repository.
 - **Plain files.** One markdown file per entry, in a git repository you own. Nothing
   leaves your machine unless you push the store to a remote or run `lb bosun --full`,
   which sends entries and Claude Code memory notes to your model provider.
@@ -67,7 +68,8 @@ Rebuild with `npm run build` after pulling changes; the links point into `dist/`
 `/usr/bin/lb`, and the old npm package `loopback-cli` also installs an `lb`. If another
 `lb` comes first on your `PATH`, run `leeboard` instead, or choose another alias such as
 `alias lbd=leeboard`. Everything below writes `lb`; substitute your name, and use the same
-one in hooks and agent instructions.
+one in manually configured hooks and agent instructions. The hook installed by
+`lb hooks install` needs Leeboard's `lb` first on `PATH`.
 
 ## Create the store
 
@@ -123,8 +125,8 @@ lb add rule --title "Set pipefail before chaining tests into git commit" \
 lb hold --title "No deploys while the schema migration runs" \
   --release "Migration finished, or the owner says so" --blocks deploy --scope project:webshop
 
-# A gate: exit 3 if an active hold blocks the tag
-lb check --blocks deploy --cwd ~/code/webshop || echo "blocked"
+# Run a deploy only if no hold blocks it
+(cd ~/code/webshop && lb guard deploy -- ./deploy.sh)
 
 # Pass work to the next session
 lb handoff --title "Continue the checkout refactor" --to project:webshop --body - <<'EOF'
@@ -150,6 +152,21 @@ Leeboard package version. `lb release`, `ack`, `reply`, `close`, `revoke`,
 on the owner's word (`lb purge --closed` clears entries closed over 30 days ago); the
 [`memory` skill](skills/memory/SKILL.md) is the quick reference for agents.
 
+### Hold enforcement commands
+
+| Command | What it does |
+|---|---|
+| `lb check --blocks <tag> [--cwd <dir>]` | Reports blocking holds without running an action. |
+| `lb guard <tag> [--cwd <dir>] -- <command> [args…]` | Refuses a blocked action with exit 3 and prints the holds on stderr. Otherwise runs the command without a shell and with inherited stdio. `--cwd` selects where to look up holds; the command runs in the original directory. |
+| `lb hooks install [--cwd <dir>]` | Installs or refreshes Leeboard's `pre-push` hook in Git's effective hooks directory, including `core.hooksPath`. |
+| `lb hooks remove [--cwd <dir>]` | Removes only Leeboard's own `pre-push` hook. |
+
+The hook blocks a push whenever Git runs it and `lb check` returns nonzero. If `lb`
+is missing from `PATH`, it warns on stderr and lets the push proceed. The installer
+leaves existing non-Leeboard hooks untouched; add `lb check --blocks push || exit $?`
+to your hook in that case. It does not guard remote merges; use `lb guard merge` for
+those commands.
+
 ## Harness integration
 
 Leeboard has three integration layers. Use the first everywhere; add the others where
@@ -174,15 +191,17 @@ handoffs and requests for every agent session.
 - Rules, grants and holds stand until revoked. When one conflicts with what the user
   says now, the user wins: say so, and supersede the entry. Verify a reference against
   the current system before relying on it.
-- Before a push, merge or deploy, run `lb check --blocks <push|merge|deploy>`. Exit 3
-  means an active hold blocks it: stop, show the user the hold and its release
-  condition, and continue only on their word.
+- Run each push, merge or deploy through `lb guard <push|merge|deploy> -- <command>`.
+  If guard refuses the action (exit 3 with a hold diagnostic), stop, show the user
+  the hold and its release condition, and proceed only when the hold is cleared.
+  `lb hooks install` makes push holds binding when Git runs the hook and `lb` is on `PATH`.
 - The brief lists titles. Run `lb show <id>` when a title bears on the work. Act on
   inbox handoffs and requests addressed to you, then `lb ack`, or `lb reply` and
   `lb close`. Use the optional `--note "<outcome>"` with `lb ack` or `lb close` to record
   how it ended.
 - Read the `memory` skill before writing or changing an entry.
-- If `lb` is missing or fails, continue normally and mention it once.
+- If `lb` is missing or fails, mention it once. Continue other work, but stop if you
+  cannot run a guarded action through `lb guard`.
 ````
 
 Tags after `--blocks` are free strings. `push`, `merge` and `deploy` are the convention;
@@ -333,10 +352,14 @@ pushes the store. See [deploy/README.md](deploy/README.md).
 | 0 | Success |
 | 1 | Usage error, or `bosun --full` did not finish cleanly |
 | 2 | Credential-like text rejected; nothing was written |
-| 3 | `lb check` found an active hold that blocks the tag |
+| 3 | `lb check` or `lb guard` found a blocking hold or an unreadable hold file |
 | 4 | Unknown or ambiguous id |
 | 5 | Disallowed transition (for example releasing a rule) |
 | 6 | Not permitted for this harness |
+
+After a clear check, `lb guard` returns the child command's status, `128 + signal
+number` if it was killed by a signal, or 127 with an `lb:` diagnostic if it could not
+start the command.
 
 ## Development
 

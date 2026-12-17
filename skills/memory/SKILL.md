@@ -42,8 +42,11 @@ needs it.
 - **Title**: the instruction itself, readable alone in the brief ("Set pipefail before
   chaining tests into git commit"), not a topic ("Git notes").
 - **Body**: the why, and the evidence, in a few lines. `--body -` reads stdin.
-- **Hold tags** (`--blocks`): `push`, `merge`, `deploy`, `helmraiser-run`, the same tags
-  agents check before acting. Helmraiser refuses to start runs under a `helmraiser-run` hold.
+- **Hold tags** (`--blocks`): run pushes, merges and deploys through
+  `lb guard <tag> -- <command>` with `push`, `merge` or `deploy`. If a hold blocks the
+  action, stop and show its release condition. `lb hooks install` enforces push holds
+  when Git runs the repository hook and `lb` is on `PATH`. Helmraiser gates its own
+  runs on `helmraiser-run` holds.
 - **Targets** (`--to`): `project:<name>`, `session:<id>`, `harness:<name>` (`claude-code`, `pi`, `helmraiser`, `funkyoctopus`, `bosun`, `user`), `any`.
 
 ## Scope
