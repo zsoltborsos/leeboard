@@ -7,17 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T4 Enforce holds inside lb
-- Status: doing
-- Updated: 2026-12-17
-- Summary: Add `lb guard <tag> -- <command>` and a git pre-push hook installer, so holds bind in every harness.
-
-**Evidence:** about 1 in 6 commands that paired `lb check` with a push or merge ignored the
-check's exit code (`lb check …; gh pr merge …`). Helmraiser task `lb-guard-and-pre-push`,
-after T3.
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T5 Record timing, trims, blocking holds and lookups in usage
 - Status: doing
 - Updated: 2026-12-17

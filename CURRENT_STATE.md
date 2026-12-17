@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-17 (main @ 22d20c3)
+As of: 2026-12-17 (main @ 484cbbf)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -69,6 +69,8 @@ recheck on an idle machine (see `TASKS.md`).
 - **Delivery.** `brief` (a 12,000-character budget, with short ids; holds and the inbox are never trimmed), `delta` and `check` are on the hot
   path: no network, no LLM, only `git` as a subprocess. `check` exits 3 for a blocking
   hold, and for an unparseable hold file in scope.
+- **Enforcement.** `lb guard <tag> -- <command>` runs a command only when no hold blocks
+  its tag, and `lb hooks install` adds a Git pre-push hook that enforces push holds.
 - **Harness integration.** Instructions plus the `memory` and `catchup` skills
   (`skills/`), and two Claude Code hooks documented in the README: a `compact`
   `SessionStart` re-brief and a `SubagentStart` brief injection. The `helmraiser` harness
@@ -90,9 +92,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,814 tests pass, including identity/validation ordering and
+Build, typecheck and all 1,835 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,812 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(1,833 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two
