@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Install the daily Bosun job as systemd user units for this checkout. Run again after
-# moving the checkout. Enable with: systemctl --user enable --now leeboard-bosun.timer
+# Install the Bosun systemd user units for this checkout, without enabling them.
+# Run again after moving the checkout. See deploy/README.md to enable the timers.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$units"
-sed "s|@REPO@|$repo|g" "$repo/deploy/leeboard-bosun.service.in" > "$units/leeboard-bosun.service"
-cp "$repo/deploy/leeboard-bosun.timer" "$units/leeboard-bosun.timer"
+for unit in leeboard-bosun leeboard-bosun-replies; do
+  sed "s|@REPO@|$repo|g" "$repo/deploy/$unit.service.in" > "$units/$unit.service"
+  cp "$repo/deploy/$unit.timer" "$units/$unit.timer"
+done
 systemctl --user daemon-reload
-echo "installed leeboard-bosun.service and leeboard-bosun.timer in $units"
+echo "installed leeboard-bosun and leeboard-bosun-replies units in $units"

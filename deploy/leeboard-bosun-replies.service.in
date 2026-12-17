@@ -1,0 +1,11 @@
+[Unit]
+Description=Leeboard: apply new replies to the Bosun owner decisions request
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+EnvironmentFile=-%h/.config/leeboard/bosun.env
+ExecStart=@REPO@/deploy/bosun-replies.sh
+TimeoutStartSec=35min

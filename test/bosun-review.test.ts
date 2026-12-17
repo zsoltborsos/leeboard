@@ -758,3 +758,106 @@ describe('daily deployment', () => {
     expect(calls.filter(({ program }) => program === 'git').map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
   });
 });
+
+const deploy = join(import.meta.dirname, '..', 'deploy');
+const deployRequest = 'request-owner-decisions-1234';
+
+function repliesJob(overrides: NodeJS.ProcessEnv = {}) {
+  const store = tempDir();
+  const bin = tempDir();
+  const callsFile = join(bin, 'calls.jsonl');
+  for (const program of ['node', 'git', 'notify-send', 'date']) {
+    writeFileSync(join(bin, program), `#!${process.execPath}
+const { appendFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+const program = ${JSON.stringify(program)};
+const env = process.env;
+appendFileSync(env.CALLS_FILE, JSON.stringify({ program, args, cwd: process.cwd() }) + '\\n');
+if (program === 'git') process.exit(args[0] === 'diff' ? Number(env.DIFF_STATUS ?? 1) : 0);
+if (program === 'notify-send') process.exit(Number(env.NOTIFY_STATUS ?? 0));
+if (program === 'date') { console.log('2026-10-18'); process.exit(0); }
+if (args[0] === '-e') {
+  process.exit(require('node:child_process').spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1);
+}
+console.log(env.RESULT_JSON);
+process.exit(Number(env.CLI_STATUS ?? 0));
+`, { mode: 0o755 });
+  }
+  const result = spawnSync(join(deploy, 'bosun-replies.sh'), {
+    cwd: bin, encoding: 'utf8', timeout: 5_000,
+    env: {
+      ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: callsFile, LEEBOARD_HOME: store,
+      LEEBOARD_BOSUN_REVIEW_MODEL: 'separate review model', LEEBOARD_BOSUN_REVIEW_RUNNER: 'codex',
+      LEEBOARD_BOSUN_REVIEW_THINKING: 'high',
+      RESULT_JSON: JSON.stringify({ requestChanged: true, applied: true, requestId: deployRequest }),
+      ...overrides,
+    },
+  });
+  const calls: { program: string; args: string[]; cwd: string }[] = existsSync(callsFile)
+    ? readFileSync(callsFile, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)) : [];
+  return { result, calls, store };
+}
+
+describe('reply timer deployment', () => {
+  it('installs both unit pairs and reloads without enabling them', () => {
+    const config = tempDir();
+    const bin = tempDir();
+    const calls = join(bin, 'calls');
+    writeFileSync(join(bin, 'systemctl'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS_FILE"\n', { mode: 0o755 });
+    const result = spawnSync(join(deploy, 'install-units.sh'), {
+      cwd: config, encoding: 'utf8', timeout: 5_000,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: calls, XDG_CONFIG_HOME: config },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(calls, 'utf8')).toBe('--user daemon-reload\n');
+    const units = join(config, 'systemd', 'user');
+    expect(readdirSync(units).sort()).toEqual([
+      'leeboard-bosun-replies.service', 'leeboard-bosun-replies.timer', 'leeboard-bosun.service', 'leeboard-bosun.timer',
+    ]);
+    const timer = readFileSync(join(units, 'leeboard-bosun-replies.timer'), 'utf8');
+    for (const line of ['OnCalendar=*-*-* *:0/10:00', 'RandomizedDelaySec=1min', 'Persistent=false', 'WantedBy=timers.target']) {
+      expect(timer.split('\n')).toContain(line);
+    }
+    const service = readFileSync(join(units, 'leeboard-bosun-replies.service'), 'utf8');
+    for (const line of ['Type=oneshot', 'Nice=19', 'IOSchedulingClass=idle', 'EnvironmentFile=-%h/.config/leeboard/bosun.env',
+      `ExecStart=${join(deploy, 'bosun-replies.sh')}`, 'TimeoutStartSec=35min']) expect(service.split('\n')).toContain(line);
+  });
+
+  it('starts nothing when disabled and only the CLI when idle', () => {
+    const disabled = repliesJob({ LEEBOARD_BOSUN_REVIEW_MODEL: '' });
+    expect(disabled.result).toMatchObject({ status: 0, stdout: '' });
+    expect(disabled.calls).toEqual([]);
+    const { result, calls } = repliesJob({ RESULT_JSON: idle.trimEnd(), LEEBOARD_BOSUN_REVIEW_RUNNER: '', LEEBOARD_BOSUN_REVIEW_THINKING: '' });
+    expect(result).toMatchObject({ status: 0, stdout: idle });
+    expect(calls.map(({ program, args }) => [program, args])).toEqual([
+      ['node', [CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'pi', '--model', 'separate review model']],
+    ]);
+  });
+
+  it.each(['0', '9'])('publishes a confirmed result even if the notifier exits %s', (notify) => {
+    const { result, calls, store } = repliesJob({ NOTIFY_STATUS: notify });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ requestChanged: true, applied: true, requestId: deployRequest });
+    expect(calls.map(({ program }) => program)).toEqual(['node', 'node', 'notify-send', 'git', 'git', 'date', 'git', 'git']);
+    expect(calls[0]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'codex',
+      '--model', 'separate review model', '--thinking', 'high']);
+    expect(calls[2]!.args).toEqual(['Bosun owner replies', `Request: ${deployRequest}`]);
+    expect(calls.slice(3).every(({ cwd }) => cwd === store)).toBe(true);
+    expect(calls.filter(({ program }) => program === 'git').map(({ args }) => args)).toEqual([
+      ['add', '-A'], ['diff', '--cached', '--quiet'], ['commit', '-q', '-m', 'Bosun owner replies 2026-10-18'], ['push', '-q'],
+    ]);
+  });
+
+  it.each([
+    ['unclear-only receipt', { RESULT_JSON: JSON.stringify({ requestChanged: true, applied: false, requestId: deployRequest }) },
+      0, ['node', 'node', 'git', 'git', 'date', 'git', 'git']],
+    ['unchanged request', { RESULT_JSON: JSON.stringify({ requestChanged: false, applied: false, requestId: deployRequest }) },
+      0, ['node', 'node']],
+    ['failed CLI', { CLI_STATUS: '4' }, 4, ['node']],
+    ['empty staged diff', { DIFF_STATUS: '0' }, 0, ['node', 'node', 'notify-send', 'git', 'git']],
+  ] as const)('runs only the needed commands for %s', (_description, env, status, programs) => {
+    const { result, calls } = repliesJob(env);
+    expect(result.status, result.stderr).toBe(status);
+    expect(calls.map(({ program }) => program)).toEqual(programs);
+  });
+});

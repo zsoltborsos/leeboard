@@ -1,0 +1,10 @@
+[Unit]
+Description=Leeboard: check for new Bosun owner replies every ten minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/10:00
+RandomizedDelaySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target
