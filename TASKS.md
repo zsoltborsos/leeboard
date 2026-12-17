@@ -7,17 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T3 Keep holds and the inbox in a full brief
-- Status: doing
-- Updated: 2026-12-17
-- Summary: Print short ids, never trim holds or the inbox, and raise the brief's cap to 12,000 characters.
-
-**Evidence:** on a real store the median brief is about 7,900 of its 8,000 characters, and the
-busiest project's brief omits most of its rules and some inbox items. Full ids take about a
-third of the text. Helmraiser task `brief-short-ids`.
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T4 Enforce holds inside lb
 - Status: doing
 - Updated: 2026-12-17
