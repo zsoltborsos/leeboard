@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createEntry, releaseHold, replyToRequest, reviseEntry, revokeEntry, supersedeEntry } from '../src/change.js';
+import { closeRequest, createEntry, releaseHold, replyToRequest, reviseEntry, revokeEntry, supersedeEntry } from '../src/change.js';
 import { brief } from '../src/commands/brief.js';
 import { delta } from '../src/commands/delta.js';
 import { renderReview, renderReviewDigest, review, reviewCommand, reviewCounts, reviewDetails } from '../src/commands/review.js';
@@ -27,6 +27,28 @@ function world() {
 const empty = { new: [], changed: [], closed: [] };
 
 describe('review command results', () => {
+  it('keeps nightly delivery out of the digest without hiding human replies or agent closures', () => {
+    const { home, A, B } = world();
+    const agent: Ctx = { ...B, identity: { ...B.identity, harness: 'bosun', session: 'review-20261018T100000Z-abcdef12' } };
+    const finish: Ctx = { ...agent, identity: { ...agent.identity, session: `${agent.identity.session}-finish` } };
+    const ordinary = createEntry(agent, { kind: 'request', title: 'Ordinary', to: 'any' });
+    expect(review(B).new.map(({ id }) => id)).toEqual([ordinary.id]);
+    const delivered = createEntry(finish, { kind: 'request', title: 'Owner decisions (1)', to: 'any' });
+    reviseEntry(finish, delivered.id, { body: '- New question?' });
+    expect(review(B, { peek: true })).toEqual(empty);
+    replyToRequest(A, delivered.id, 'My answer');
+    reviseEntry(finish, delivered.id, { title: 'Owner decisions (2)' });
+    closeRequest(agent, ordinary.id, 'Evidence');
+    expect(review(B, { peek: true })).toMatchObject({
+      new: [], changed: [{ id: delivered.id, harness: A.identity.harness, session: A.identity.session }],
+      closed: [{ id: ordinary.id, session: agent.identity.session }],
+    });
+    reviewCommand(B, { markSeen: true });
+    closeRequest(finish, delivered.id, 'No decisions left');
+    expect(reviewCommand(B, { markSeen: true }).stdout).toBe('');
+    expect(readReviewCursor(home)).toBe(logSize(home));
+  });
+
   it.each([false, true])('owns exact output and cursor acknowledgment (json=%s)', (json) => {
     const { home, A, B } = world();
     const changed = createEntry(A, { kind: 'rule', title: 'Original', body: 'Body' });

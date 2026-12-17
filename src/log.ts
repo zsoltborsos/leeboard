@@ -20,6 +20,11 @@ export interface LogLine {
   revision?: { offset: number; fields: ('title' | 'body' | 'scope')[] };
 }
 
+/** Reserved session shape for the deterministic writer, not the review agent. */
+export function isOwnerReviewFinishSession(session: string | null): boolean {
+  return session !== null && /^review-\d{8}T\d{6}Z-[0-9a-f]{8}-finish$/.test(session);
+}
+
 const MAX_LINE_BYTES = 4096;
 
 function logPath(home: string): string {

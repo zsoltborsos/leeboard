@@ -1,6 +1,6 @@
 import type { Ctx } from '../context.js';
 import { isActive, type Kind, type Origin, type RevisionBefore, type Status } from '../entry.js';
-import { latestChanges, type LogLine, readLogSince, readReviewCursor, writeReviewCursor } from '../log.js';
+import { isOwnerReviewFinishSession, latestChanges, type LogLine, readLogSince, readReviewCursor, writeReviewCursor } from '../log.js';
 import { readRevision } from '../store.js';
 import { annotateSuccessors, successorArrow, type SuccessorFields, withoutCurrent } from '../successor.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
@@ -32,7 +32,9 @@ export interface ReviewCounts {
 
 /** Latest changes across the whole store, acknowledging them unless this is a peek. */
 export function review(ctx: Ctx, options: { peek?: boolean; details?: boolean } = {}): ReviewData {
-  const { lines, end } = readLogSince(ctx.home, readReviewCursor(ctx.home));
+  const { lines: backlog, end } = readLogSince(ctx.home, readReviewCursor(ctx.home));
+  // Nightly questions are delivered through the inbox, not a second time in the digest.
+  const lines = backlog.filter((line) => !(line.kind === 'request' && line.harness === 'bosun' && isOwnerReviewFinishSession(line.session)));
   const created = new Set<string>();
   const closed = new Set<string>();
   const revised = new Set<string>();
