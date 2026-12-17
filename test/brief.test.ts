@@ -279,9 +279,19 @@ describe('brief size', () => {
     return home;
   }
 
-  it('stays at or under 8,000 characters, trimming the longest section with a count of what is left out', () => {
+  function paddedHolds(home: string, count: number): string[] {
+    return Array.from({ length: count }, (_, i) => {
+      const hash = (0x3000 + i).toString(16);
+      const title = `Hold ${i}: ${'x'.repeat(240)}`;
+      put(home, { id: `hold-number-${hash}`, kind: 'hold', title, release: 'told' });
+      return `- [${hash}] ${title} — release: told`;
+    });
+  }
+
+  it('stays at or under 12,000 characters, trimming the longest section with a count of what is left out', () => {
     const text = textFor(ctxFor(bulkStore(300, 0), tempDir()));
-    expect(text.length).toBeLessThanOrEqual(8000);
+    expect(text.length).toBeLessThanOrEqual(12_000);
+    expect(text.length).toBeGreaterThan(8_000);
     expect(text).toContain('The hold that must survive');
 
     const listed = (text.match(/^- \[[0-9a-f]{4}\] Rule number /gm) ?? []).length;
@@ -292,7 +302,7 @@ describe('brief size', () => {
 
   it('trims several large sections evenly rather than emptying one', () => {
     const text = textFor(ctxFor(bulkStore(200, 200), tempDir()));
-    expect(text.length).toBeLessThanOrEqual(8000);
+    expect(text.length).toBeLessThanOrEqual(12_000);
     const rules = (text.match(/^- \[[0-9a-f]{4}\] Rule number /gm) ?? []).length;
     const references = (text.match(/^- \[[0-9a-f]{4}\] Reference number /gm) ?? []).length;
     expect(rules).toBeGreaterThan(30);
@@ -301,12 +311,48 @@ describe('brief size', () => {
     expect(text.match(/… \d+ more — lb list/g)).toHaveLength(2);
   });
 
-  it('keeps the complete digest at the end inside the 8,000-character cap', () => {
+  it('keeps every hold, inbox item and repo-state line, even when Rules is shorter', () => {
+    const home = bulkStore(65, 0);
+    const repo = makeRepo();
+    writeFileSync(join(repo, 'TASKS.md'), '# tasks\n');
+    writeFileSync(join(repo, 'CURRENT_STATE.md'), '# state\n');
+    const holds = ['- [0001] The hold that must survive — release: told', ...paddedHolds(home, 18)];
+    const inbox = Array.from({ length: 18 }, (_, i) => {
+      const hash = (0x4000 + i).toString(16);
+      const title = `Handoff ${i}: ${'y'.repeat(240)}`;
+      put(home, { id: `handoff-number-${hash}`, kind: 'handoff', title, to: 'session:B' });
+      return `- [${hash}] handoff to session:B: ${title}`;
+    });
+
+    const text = textFor(ctxFor(home, repo));
+    expect(text.length).toBeLessThanOrEqual(12_000);
+    const lines = text.split('\n');
+    for (const line of [...holds, ...inbox]) expect(lines).toContain(line);
+    expect(text).toContain('## Repo state\n- TASKS.md: not committed yet\n- CURRENT_STATE.md: not committed yet\n');
+    expect(text).toMatch(/## Rules\n(?:- \[[0-9a-f]{4}\] Rule number [^\n]+\n)+… \d+ more — lb list\n\n## Inbox/);
+    expect(text.match(/… \d+ more — lb list/g)).toHaveLength(1);
+  });
+
+  it('allows protected sections to overflow and counts a fully omitted section', () => {
+    const home = bulkStore(2, 0);
+    const holds = ['- [0001] The hold that must survive — release: told', ...paddedHolds(home, 50)];
+    put(home, { id: 'request-review-4000', kind: 'request', title: 'Review the change', to: 'session:B' });
+    const { text, entries } = renderBriefWithCount(brief(ctxFor(home, tempDir())), uniqueEntryIdsByHash(home));
+
+    expect(text.length).toBeGreaterThan(12_000);
+    const lines = text.split('\n');
+    for (const line of holds) expect(lines).toContain(line);
+    expect(text).toContain('## Rules\n… 2 more — lb list\n\n## Inbox\n- [4000] request to session:B: Review the change\n');
+    expect(entries).toBe(holds.length + 1);
+    expect(entries).toBe((text.match(/^- \[/gm) ?? []).length);
+  });
+
+  it('keeps the complete digest at the end inside the 12,000-character cap', () => {
     const home = bulkStore(200, 200);
     const caller = ctxFor(home, tempDir());
     createEntry(caller, { kind: 'rule', title: 'Unseen' });
     const text = textFor(caller);
-    expect(text.length).toBeLessThanOrEqual(8000);
+    expect(text.length).toBeLessThanOrEqual(12_000);
     expect(text).toContain('…');
     expect(text).toContain('The hold that must survive');
     expect(text).toMatch(/\nOwner review: 1 new since the last review — run `lb review`\n$/);
@@ -319,7 +365,7 @@ describe('brief size', () => {
     createEntry(caller, { kind: 'rule', title: 'Unseen' });
     writeFileSync(join(scopeDir(home, 'global'), 'rule-broken.md'), 'broken');
     const { text, entries } = renderBriefWithCount(brief(caller), uniqueEntryIdsByHash(home));
-    expect(text.length).toBeLessThanOrEqual(8000);
+    expect(text.length).toBeLessThanOrEqual(12_000);
     expect(text).toContain('…');
     expect(text).toContain('Owner review: 1 new since the last review — run `lb review`');
     expect(text).toMatch(/Unreadable entry files: 1 — run `lb bosun --quick` for details\n$/);

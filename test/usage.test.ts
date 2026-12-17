@@ -203,13 +203,13 @@ describe('brief and check recording', () => {
     };
     put({ id: 'hold-no-runs-0001', kind: 'hold', title: 'No Helmraiser runs', release: 'told', blocks: ['helmraiser-run'] });
     for (let i = 0; i < 150; i++) {
-      put({ id: `rule-number-${String(i).padStart(4, '0')}`, kind: 'rule', title: `Rule number ${i} with a reasonably descriptive title` });
+      put({ id: `rule-number-${String(i).padStart(4, '0')}`, kind: 'rule', title: `Rule number ${i} with a reasonably descriptive title ${'x'.repeat(100)}` });
     }
 
     const result = briefCommand(ctx, {});
     expect(result).toMatchObject({ code: 0, stderr: '' });
     expect(result.stdout).toBe(renderBrief(brief(ctx), uniqueEntryIdsByHash(home)));
-    expect(result.stdout.length).toBeLessThanOrEqual(8000);
+    expect(result.stdout.length).toBeLessThanOrEqual(12_000);
     const visible = (result.stdout.match(/^- \[/gm) ?? []).length;
     expect(visible).toBeGreaterThan(0);
     expect(visible).toBeLessThan(151);

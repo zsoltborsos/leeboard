@@ -12,7 +12,7 @@ import { listEntries, listEntriesWithDiagnostics, uniqueEntryIdsByHash } from '.
 import { appendUsage } from '../usage.js';
 import { renderReviewDigest, review, reviewCounts, type ReviewCounts } from './review.js';
 
-const MAX_CHARS = 8000;
+const MAX_CHARS = 12_000;
 const DAY_MS = 86_400_000;
 const STATE_FILES = ['TASKS.md', 'CURRENT_STATE.md'];
 
@@ -116,10 +116,11 @@ function repoState(now: Date, repo: GitRepo | null): RepoFileState[] {
 interface Section {
   title: string;
   lines: string[];
+  trimmable: boolean;
   dropped: number;
 }
 
-/** Markdown, at most 8,000 characters: the longest section is trimmed until it fits. */
+/** Markdown within 12,000 characters if possible; protected sections may overflow. */
 export function renderBrief(data: BriefData, idsByHash?: ReadonlyMap<string, string | null>): string {
   return renderBriefWithCount(data, idsByHash).text;
 }
@@ -145,20 +146,21 @@ export function renderBriefWithCount(
   const entrySections: Section[] = [
     {
       title: 'Holds',
+      trimmable: false,
       lines: data.holds.map(
         (hold) =>
           `- [${displayId(hold.id)}] ${describeHold(hold)}` +
           (hold.untouchedDays === undefined ? '' : ` (untouched ${plural(hold.untouchedDays, 'day')})`),
       ),
     },
-    { title: 'Grants', lines: data.grants.map((grant) => `- [${displayId(grant.id)}] ${grant.title} — holder: ${grant.holder}`) },
-    { title: 'Rules', lines: data.rules.map((rule) => `- [${displayId(rule.id)}] ${rule.title}${scopeSuffix(rule)}`) },
-    { title: 'References', lines: data.references.map((ref) => `- [${displayId(ref.id)}] ${ref.title}${scopeSuffix(ref)}`) },
-    { title: 'Inbox', lines: data.inbox.map((item) => `- [${displayId(item.id)}] ${item.kind} to ${item.to}: ${item.title}`) },
-  ].map(({ title, lines }) => ({ title, lines: lines.map(clip), dropped: 0 }));
+    { title: 'Grants', trimmable: true, lines: data.grants.map((grant) => `- [${displayId(grant.id)}] ${grant.title} — holder: ${grant.holder}`) },
+    { title: 'Rules', trimmable: true, lines: data.rules.map((rule) => `- [${displayId(rule.id)}] ${rule.title}${scopeSuffix(rule)}`) },
+    { title: 'References', trimmable: true, lines: data.references.map((ref) => `- [${displayId(ref.id)}] ${ref.title}${scopeSuffix(ref)}`) },
+    { title: 'Inbox', trimmable: false, lines: data.inbox.map((item) => `- [${displayId(item.id)}] ${item.kind} to ${item.to}: ${item.title}`) },
+  ].map((section) => ({ ...section, lines: section.lines.map(clip), dropped: 0 }));
   const sections: Section[] = [
     ...entrySections,
-    { title: 'Repo state', lines: data.repoState.map((file) => clip(describeRepoFile(file))), dropped: 0 },
+    { title: 'Repo state', trimmable: false, lines: data.repoState.map((file) => clip(describeRepoFile(file))), dropped: 0 },
   ];
 
   // Keep both footers outside the trimmable sections, but include them in the size budget.
@@ -170,7 +172,7 @@ export function renderBriefWithCount(
     [
       header.join('\n'),
       ...sections
-        .filter((section) => section.lines.length > 0)
+        .filter((section) => section.lines.length > 0 || section.dropped > 0)
         .map((section) =>
           [`## ${section.title}`, ...section.lines, ...(section.dropped ? [`… ${section.dropped} more — lb list`] : [])].join('\n'),
         ),
@@ -181,7 +183,7 @@ export function renderBriefWithCount(
   const size = (section: Section) => section.lines.reduce((total, line) => total + line.length + 1, 0);
   const longest = () =>
     sections
-      .filter((section) => section.lines.length > 0)
+      .filter((section) => section.trimmable && section.lines.length > 0)
       .reduce<Section | undefined>((best, section) => (!best || size(section) >= size(best) ? section : best), undefined);
 
   // Drop lines from the longest section until about the excess is freed, then measure again
@@ -192,7 +194,7 @@ export function renderBriefWithCount(
     let freed = 0;
     while (freed < text.length - MAX_CHARS) {
       const section = longest();
-      if (!section) return { text, entries: entries() };
+      if (!section) return { text: render(), entries: entries() };
       freed += section.lines.pop()!.length + 1;
       section.dropped++;
     }
