@@ -39,11 +39,14 @@ function parseSince(value: string | undefined): Date | null {
 const display = (value: string | null): string => value ?? '(none)';
 const padRight = (text: string, width: number): string => text.padEnd(width);
 const padLeft = (text: string, width: number): string => text.padStart(width);
-const sample = (metric: Metric): string => `n=${metric.n}${metric.lowSample ? ' (n<10)' : ''}`;
+const sample = (n: number): string => `n=${n}${n < 10 ? ' (n<10)' : ''}`;
+
+type Figure = Metric | { value: number | null; n: number };
+const displayFigure = (figure: Figure): string => String(('count' in figure ? figure.count : figure.value) ?? '—');
 
 /** A compact table, one row per figure, each carrying its sample size. */
 export function renderUsage(report: UsageReport): string {
-  const rows: Array<[string, string, Metric]> = [
+  const rows: Array<[string, string, Figure]> = [
     ['brief', 'calls', report.brief.calls],
     ['brief', 'sessions', report.brief.sessions],
     ['brief', 'anonymous', report.brief.anonymous],
@@ -53,20 +56,32 @@ export function renderUsage(report: UsageReport): string {
     ...report.brief.byProject.map(
       (entry): [string, string, Metric] => ['brief', `calls by project ${display(entry.project)}`, entry.calls],
     ),
+    ['brief', 'median ms', { value: report.brief.ms.median, n: report.brief.ms.n }],
+    ['brief', 'p90 ms', { value: report.brief.ms.p90, n: report.brief.ms.n }],
+    ['brief', 'calls that dropped entries', report.brief.droppedCalls],
+    ['brief', 'median dropped', { value: report.brief.dropped.median, n: report.brief.dropped.n }],
     ['check', 'calls', report.check.calls],
     ['check', 'blocked', report.check.blocked],
     ['check', 'sessions', report.check.sessions],
     ['check', 'anonymous', report.check.anonymous],
     ...report.check.byTag.map((entry): [string, string, Metric] => ['check', `calls by tag ${entry.tag}`, entry.calls]),
+    ['check', 'median ms', { value: report.check.ms.median, n: report.check.ms.n }],
+    ['check', 'p90 ms', { value: report.check.ms.p90, n: report.check.ms.n }],
+    ...report.check.byHold.map(({ id, calls }): [string, string, Metric] => ['check', `blocked by hold ${id}`, calls]),
+    ['show', 'calls', report.show.calls],
+    ['show', 'sessions', report.show.sessions],
+    ...report.show.byId.map(({ id, calls }): [string, string, Metric] => ['show', `calls by id ${id}`, calls]),
+    ['search', 'calls', report.search.calls],
+    ['search', 'zero hits', report.search.zeroHits],
   ];
 
   const commandWidth = Math.max('Command'.length, ...rows.map((row) => row[0].length));
   const metricWidth = Math.max('Metric'.length, ...rows.map((row) => row[1].length));
-  const countWidth = Math.max('Count'.length, ...rows.map((row) => String(row[2].count).length));
-  const header = `${padRight('Command', commandWidth)}  ${padRight('Metric', metricWidth)}  ${padLeft('Count', countWidth)}  Sample`;
+  const valueWidth = Math.max('Value'.length, ...rows.map((row) => displayFigure(row[2]).length));
+  const header = `${padRight('Command', commandWidth)}  ${padRight('Metric', metricWidth)}  ${padLeft('Value', valueWidth)}  Sample`;
   const body = rows.map(
-    ([command, metric, value]) =>
-      `${padRight(command, commandWidth)}  ${padRight(metric, metricWidth)}  ${padLeft(String(value.count), countWidth)}  ${sample(value)}`,
+    ([command, metric, figure]) =>
+      `${padRight(command, commandWidth)}  ${padRight(metric, metricWidth)}  ${padLeft(displayFigure(figure), valueWidth)}  ${sample(figure.n)}`,
   );
   return [header, ...body].join('\n') + '\n';
 }

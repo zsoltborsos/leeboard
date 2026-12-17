@@ -408,6 +408,8 @@ function checkRecord(overrides: Partial<CheckUsageLine> = {}): CheckUsageLine {
   return { ts: '2026-10-17T12:00:00Z', command: 'check', harness: 'pi', session: 'A', project: 'P', cwd: '/w', tag: 'push', blocked: false, ...overrides };
 }
 
+const lookupBase = { ts: '2026-10-17T12:00:00Z', harness: 'pi', session: 'A', project: 'P', cwd: '/w', ms: 0 };
+
 function seed(home: string, records: UsageLine[]): void {
   mkdirSync(join(home, 'state'), { recursive: true });
   writeFileSync(usagePath(home), records.map((record) => JSON.stringify(record)).join('\n') + '\n');
@@ -479,6 +481,66 @@ describe('usage report', () => {
       { tag: 'merge', calls: { count: 1, n: 1, lowSample: true } },
       { tag: 'push', calls: { count: 2, n: 2, lowSample: true } },
     ]);
+  });
+
+  it('reports the new measurements and top tens in public JSON, ignoring legacy gaps and older calls', () => {
+    const home = tempDir();
+    const past = '2026-09-01T00:00:00Z';
+    const ids = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+    const holdIds = ids.map((id) => `hold-freeze-00${id}`);
+    const showIds = ids.map((id) => `rule-rule-00${id}`);
+    const topHold = holdIds.at(-1)!;
+    const topShow = showIds.at(-1)!;
+    seed(home, [
+      briefRecord({ ts: past, ms: 100, dropped: 100 }),
+      briefRecord(),
+      briefRecord({ ms: 10, dropped: 0 }),
+      briefRecord({ ms: 0, dropped: 0 }),
+      briefRecord({ ms: 7, dropped: 2 }),
+      briefRecord({ ts: '2026-10-01T00:00:00Z', ms: 2, dropped: 4 }),
+      checkRecord({ ts: past, ms: 1000, blocked: true, holds: [holdIds[0]!] }),
+      checkRecord({ blocked: true }), // Legacy blocked call without ids.
+      checkRecord({ blocked: true, holds: [] }), // Unreadable-only block.
+      checkRecord({ ms: 100, guard: true, blocked: true, holds: [topHold, topHold, ...holdIds.toReversed()] }),
+      checkRecord({ ms: 0, blocked: true, holds: [topHold] }),
+      ...[8, 7, 6, 5, 4, 3, 2, 1].map((ms) => checkRecord({ ms })),
+      ...showIds.toReversed().map((id): UsageLine => ({ ...lookupBase, command: 'show', id, kind: 'rule' })),
+      { ...lookupBase, command: 'show', id: topShow, kind: 'rule', harness: 'claude-code' },
+      { ...lookupBase, command: 'show', id: topShow, kind: 'rule', harness: null, session: null },
+      { ...lookupBase, command: 'show', id: showIds[0]!, kind: 'rule', ts: past },
+      { ...lookupBase, command: 'search', hits: 0 },
+      { ...lookupBase, command: 'search', hits: 3 },
+      { ...lookupBase, command: 'search', hits: 0, ts: past },
+    ]);
+
+    const result = usageCommand(home, { since: '2026-10-01', json: true });
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const report = JSON.parse(result.stdout);
+    const row = (id: string, count: number) => ({ id, calls: { count, n: count, lowSample: true } });
+    expect(report.brief.ms).toEqual({ median: 4.5, p90: 10, n: 4 });
+    expect(report.brief.droppedCalls).toEqual({ count: 2, n: 4, lowSample: true });
+    expect(report.brief.dropped).toEqual({ median: 1, n: 4 });
+    expect(report.check.ms).toEqual({ median: 4.5, p90: 8, n: 10 });
+    expect(report.check.blocked).toEqual({ count: 4, n: 12, lowSample: false });
+    expect(report.check.byHold).toEqual([row(topHold, 2), ...holdIds.slice(0, 9).map((id) => row(id, 1))]);
+    expect(report.show).toEqual({
+      calls: { count: 14, n: 14, lowSample: false },
+      sessions: { count: 2, n: 13, lowSample: false },
+      byId: [row(topShow, 3), ...showIds.slice(0, 9).map((id) => row(id, 1))],
+    });
+    expect(report.search).toEqual({ calls: { count: 2, n: 2, lowSample: true }, zeroHits: { count: 1, n: 2, lowSample: true } });
+  });
+
+  it('has no observations for the new metrics in a legacy-only sample', () => {
+    const report = summarizeUsage(fixture(), SINCE);
+    expect(report.brief.ms).toEqual({ median: null, p90: null, n: 0 });
+    expect(report.check.ms).toEqual({ median: null, p90: null, n: 0 });
+    expect(report.brief.droppedCalls).toEqual({ count: 0, n: 0, lowSample: true });
+    expect(report.brief.dropped).toEqual({ median: null, n: 0 });
+    expect(report.check.byHold).toEqual([]);
+    const zero = { count: 0, n: 0, lowSample: true };
+    expect(report.show).toEqual({ calls: zero, sessions: zero, byId: [] });
+    expect(report.search).toEqual({ calls: zero, zeroHits: zero });
   });
 
   it('reports an empty all-zero report for a missing log, without creating state', () => {
@@ -555,15 +617,20 @@ describe('usage report', () => {
   });
 
   it('renders null groups as (none), every sample size, and the low-sample flag', () => {
-    const records = [
-      ...Array.from({ length: 8 }, () => briefRecord({ project: null })),
-      briefRecord({ harness: null, session: 'B', project: null }),
-      briefRecord({ harness: null, session: null, project: null }),
-      ...Array.from({ length: 9 }, (_, index) => checkRecord({ tag: 'deploy', blocked: index === 0 })),
+    const records: UsageLine[] = [
+      ...Array.from({ length: 8 }, (_, ms) => briefRecord({ project: null, ms, dropped: 2 })),
+      briefRecord({ harness: null, session: 'B', project: null, ms: 8, dropped: 0 }),
+      briefRecord({ harness: null, session: null, project: null, ms: 9 }),
+      checkRecord({ tag: 'deploy', blocked: true, holds: ['hold-freeze-0001'] }),
+      ...Array.from({ length: 8 }, () => checkRecord({ tag: 'deploy' })),
+      { ...lookupBase, command: 'show', id: 'rule-written-0001', kind: 'rule' },
+      { ...lookupBase, command: 'search', hits: 0 },
+      { ...lookupBase, command: 'search', hits: 3 },
     ];
     const report = summarizeUsage(records, null);
     const text = renderUsage(report);
-    const rows = text.trimEnd().split('\n').slice(1).map((line) => line.trim().split(/\s{2,}/));
+    const [header, ...rows] = text.trimEnd().split('\n').map((line) => line.trim().split(/\s{2,}/));
+    expect(header).toEqual(['Command', 'Metric', 'Value', 'Sample']);
     expect(rows).toEqual([
       ['brief', 'calls', '10', 'n=10'],
       ['brief', 'sessions', '2', 'n=9 (n<10)'],
@@ -571,11 +638,23 @@ describe('usage report', () => {
       ['brief', 'sessions by harness (none)', '1', 'n=1 (n<10)'],
       ['brief', 'sessions by harness pi', '1', 'n=8 (n<10)'],
       ['brief', 'calls by project (none)', '10', 'n=10'],
+      ['brief', 'median ms', '4.5', 'n=10'],
+      ['brief', 'p90 ms', '8', 'n=10'],
+      ['brief', 'calls that dropped entries', '8', 'n=9 (n<10)'],
+      ['brief', 'median dropped', '2', 'n=9 (n<10)'],
       ['check', 'calls', '9', 'n=9 (n<10)'],
       ['check', 'blocked', '1', 'n=9 (n<10)'],
       ['check', 'sessions', '1', 'n=9 (n<10)'],
       ['check', 'anonymous', '0', 'n=9 (n<10)'],
       ['check', 'calls by tag deploy', '9', 'n=9 (n<10)'],
+      ['check', 'median ms', '—', 'n=0 (n<10)'],
+      ['check', 'p90 ms', '—', 'n=0 (n<10)'],
+      ['check', 'blocked by hold hold-freeze-0001', '1', 'n=1 (n<10)'],
+      ['show', 'calls', '1', 'n=1 (n<10)'],
+      ['show', 'sessions', '1', 'n=1 (n<10)'],
+      ['show', 'calls by id rule-written-0001', '1', 'n=1 (n<10)'],
+      ['search', 'calls', '2', 'n=2 (n<10)'],
+      ['search', 'zero hits', '1', 'n=2 (n<10)'],
     ]);
   });
 
@@ -613,7 +692,7 @@ describe('usage report', () => {
 });
 
 describe('lb usage end to end', () => {
-  it('reports the expected JSON for two sessions briefing and one blocked check', async () => {
+  it('reports the expected JSON for two sessions briefing, a blocked check, and lookups', async () => {
     const { home, repo } = projectWorld();
     const a = { LEEBOARD_HARNESS: 'claude-code', LEEBOARD_SESSION: 'A' };
     const b = { LEEBOARD_HARNESS: 'pi', LEEBOARD_SESSION: 'B' };
@@ -621,11 +700,16 @@ describe('lb usage end to end', () => {
     expect((await lb(home, ['brief'], { env: a, cwd: repo })).code).toBe(0);
     expect((await lb(home, ['brief'], { env: b, cwd: repo })).code).toBe(0);
     expect((await lb(home, ['check', '--blocks', 'deploy'], { env: b, cwd: repo })).code).toBe(0);
-    expect((await lb(home, ['hold', '--title', 'No deploys', '--release', 'r', '--blocks', 'deploy'], { env: a, cwd: repo })).code).toBe(0);
+    const hold = await lb(home, ['hold', '--title', 'No deploys', '--release', 'r', '--blocks', 'deploy', '--json'], { env: a, cwd: repo });
+    expect(hold.code).toBe(0);
+    const { id } = JSON.parse(hold.out);
     expect((await lb(home, ['check', '--blocks', 'deploy'], { env: b, cwd: repo })).code).toBe(3);
+    expect((await lb(home, ['show', id.slice(-4)], { env: b, cwd: repo })).code).toBe(0);
+    expect((await lb(home, ['search', 'deploys'], { cwd: repo })).code).toBe(0);
+    expect((await lb(home, ['search', 'nothing matches'], { cwd: repo })).code).toBe(0);
 
     const records = rawLines(home);
-    expect(records.map((record) => record.command)).toEqual(['brief', 'brief', 'check', 'check']);
+    expect(records.map((record) => record.command)).toEqual(['brief', 'brief', 'check', 'check', 'show', 'search', 'search']);
     for (const { ms } of records) {
       expect(Number.isInteger(ms)).toBe(true);
       expect(ms).toBeGreaterThanOrEqual(0);
@@ -641,6 +725,13 @@ describe('lb usage end to end', () => {
     expect(report.check.sessions).toEqual({ count: 1, n: 2, lowSample: true });
     expect(report.check.anonymous).toEqual({ count: 0, n: 2, lowSample: true });
     expect(report.check.byTag).toEqual([{ tag: 'deploy', calls: { count: 2, n: 2, lowSample: true } }]);
+    expect(report.brief.ms).toEqual({ median: expect.any(Number), p90: expect.any(Number), n: 2 });
+    expect(report.check.ms).toEqual({ median: expect.any(Number), p90: expect.any(Number), n: 2 });
+    expect(report.brief.dropped).toEqual({ median: 0, n: 2 });
+    const one = { count: 1, n: 1, lowSample: true };
+    expect(report.check.byHold).toEqual([{ id, calls: one }]);
+    expect(report.show).toEqual({ calls: one, sessions: one, byId: [{ id, calls: one }] });
+    expect(report.search).toEqual({ calls: { count: 2, n: 2, lowSample: true }, zeroHits: { count: 1, n: 2, lowSample: true } });
 
     const text = (await lb(home, ['usage'], { cwd: repo })).out;
     expect(text).toContain('sessions by harness claude-code');

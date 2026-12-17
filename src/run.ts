@@ -30,7 +30,7 @@ const USAGE = `Usage: lb <command> [options]
                                           exit 3 if blocked, 127 if launch fails; otherwise relay child status
   lb hooks install|remove [--cwd <dir>]
                                           manage Leeboard's Git pre-push hook
-  lb usage [--since <ISO date>] [--json]  observed brief/check usage
+  lb usage [--since <ISO date>] [--json]  observed brief, check, show and search usage
   lb bosun [--quick] [--dry-run] [--json]
                                           deterministic store maintenance
   lb bosun --full --runner <pi|claude> --model <id> [--thinking <level>]

@@ -201,6 +201,20 @@ export interface TagCalls {
   calls: Metric;
 }
 
+interface IdCalls {
+  id: string;
+  calls: Metric;
+}
+
+interface MedianSample {
+  median: number | null;
+  n: number;
+}
+
+interface TimingSample extends MedianSample {
+  p90: number | null;
+}
+
 export interface UsageReport {
   since: string | null;
   brief: {
@@ -209,6 +223,9 @@ export interface UsageReport {
     anonymous: Metric;
     byHarness: HarnessSessions[];
     byProject: ProjectCalls[];
+    ms: TimingSample;
+    droppedCalls: Metric;
+    dropped: MedianSample;
   };
   check: {
     calls: Metric;
@@ -216,6 +233,17 @@ export interface UsageReport {
     sessions: Metric;
     anonymous: Metric;
     byTag: TagCalls[];
+    ms: TimingSample;
+    byHold: IdCalls[];
+  };
+  show: {
+    calls: Metric;
+    sessions: Metric;
+    byId: IdCalls[];
+  };
+  search: {
+    calls: Metric;
+    zeroHits: Metric;
   };
 }
 
@@ -269,12 +297,49 @@ function tagBreakdown(checks: CheckUsageLine[]): TagCalls[] {
     .sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0));
 }
 
+function sortedObservations<T>(lines: T[], valueOf: (line: T) => number | undefined): number[] {
+  const values: number[] = [];
+  for (const line of lines) {
+    const value = valueOf(line);
+    if (value !== undefined) values.push(value);
+  }
+  return values.sort((a, b) => a - b);
+}
+
+function median(sorted: number[]): number | null {
+  if (sorted.length === 0) return null;
+  const middle = Math.floor(sorted.length / 2);
+  const upper = sorted[middle]!;
+  if (sorted.length % 2 === 1) return upper;
+  const lower = sorted[middle - 1]!;
+  return lower + (upper - lower) / 2;
+}
+
+function timings(lines: Array<BriefUsageLine | CheckUsageLine>): TimingSample {
+  const values = sortedObservations(lines, (line) => line.ms);
+  const n = values.length;
+  return { median: median(values), p90: values[Math.ceil(0.9 * n) - 1] ?? null, n };
+}
+
+function topIds(ids: Iterable<string>): IdCalls[] {
+  const counts = new Map<string, number>();
+  for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return [...counts]
+    .sort(([a, aCount], [b, bCount]) => bCount - aCount || compareNullable(a, b))
+    .slice(0, 10)
+    .map(([id, count]) => ({ id, calls: metric(count, count) }));
+}
+
 /** Aggregate records in the window. `since` is inclusive; null means all complete records. */
 export function summarizeUsage(lines: UsageLine[], since: Date | null): UsageReport {
   const cutoff = since?.getTime() ?? null;
   const inWindow = cutoff === null ? lines : lines.filter((line) => Date.parse(line.ts) >= cutoff);
   const briefs = inWindow.filter((line): line is BriefUsageLine => line.command === 'brief');
   const checks = inWindow.filter((line): line is CheckUsageLine => line.command === 'check');
+  const shows = inWindow.filter((line): line is ShowUsageLine => line.command === 'show');
+  const searches = inWindow.filter((line): line is SearchUsageLine => line.command === 'search');
+  const dropped = sortedObservations(briefs, (line) => line.dropped);
+  const blocked = checks.filter((line) => line.blocked);
 
   return {
     since: since?.toISOString() ?? null,
@@ -284,13 +349,27 @@ export function summarizeUsage(lines: UsageLine[], since: Date | null): UsageRep
       anonymous: metric(briefs.filter((line) => line.session === null).length, briefs.length),
       byHarness: harnessBreakdown(briefs),
       byProject: projectBreakdown(briefs),
+      ms: timings(briefs),
+      droppedCalls: metric(dropped.filter((count) => count > 0).length, dropped.length),
+      dropped: { median: median(dropped), n: dropped.length },
     },
     check: {
       calls: metric(checks.length, checks.length),
-      blocked: metric(checks.filter((line) => line.blocked).length, checks.length),
+      blocked: metric(blocked.length, checks.length),
       sessions: sessionMetric(checks),
       anonymous: metric(checks.filter((line) => line.session === null).length, checks.length),
       byTag: tagBreakdown(checks),
+      ms: timings(checks),
+      byHold: topIds(blocked.flatMap((line) => line.holds ? [...new Set(line.holds)] : [])),
+    },
+    show: {
+      calls: metric(shows.length, shows.length),
+      sessions: sessionMetric(shows),
+      byId: topIds(shows.map((line) => line.id)),
+    },
+    search: {
+      calls: metric(searches.length, searches.length),
+      zeroHits: metric(searches.filter((line) => line.hits === 0).length, searches.length),
     },
   };
 }
