@@ -69,6 +69,10 @@ First public release.
   comparing models. Codex can be selected for both the daily pass and trials.
 - Nightly `lb bosun --review` closes work with concrete evidence and delivers up to
   five questions in one inbox request, with an optional desktop alert on changes.
+- `lb bosun --apply-replies` applies new owner replies and records what was applied
+  or unclear. A low-priority ten-minute systemd timer checks for replies without
+  starting an agent on idle ticks. Bosun can revoke a `user-stated` entry only when
+  the reason cites a Bosun request with a logged owner reply.
 - A systemd user timer for a daily Bosun pass that commits and pushes the store
   (`deploy/`).
 - The `memory` and `catchup` agent skills (`skills/`).

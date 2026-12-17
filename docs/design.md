@@ -195,12 +195,21 @@ agents that write freely still never delete.
 |---|---|
 | Unattended runner (`helmraiser`) | Cannot purge, remove projects or rename projects (exit 6). Cannot create a hold or grant (exit 6). Cannot release, revoke, supersede or revise a hold or grant. May revoke, supersede or revise another entry only if its own session wrote it. May write handoffs and requests, ack, reply and close. |
 | External author (`external`) | A tool writing for an outside person, such as a job that turns web-form submissions into requests. May create requests and nothing else: no other kind, no lifecycle action, no purge or project change (exit 6). Its origin can never be `user-stated` (exit 6), so an outsider's words never win a conflict. Use a stable `--session` key (for example `site:<project>#<n>`) so `lb list --harness external --session <key>` finds what it already wrote. |
-| Bosun | Cannot revoke a `user-stated` entry (exit 6). It may revise or supersede one while preserving the owner's meaning, or flag it in its report. Cannot purge, remove projects or rename projects (exit 6). |
+| Bosun | Cannot revoke a `user-stated` entry (exit 6) without a cited Bosun request carrying a logged owner reply. It may revise or supersede one while preserving the owner's meaning, or flag it in its report. Cannot purge, remove projects or rename projects (exit 6). |
 | Everyone else | None beyond the entry's own state (section 4.1). |
 
 Supersede judges permission on the old entry only. The replacement must be active; its
 author, session and kind are not judged, so a worker may retire its own entry into one
 another session wrote.
+
+For the Bosun revoke exception, `--reason` must contain the full, exact request id
+as a token, not an abbreviation. The request must be authored by `bosun`; it can
+already be closed. An attributed reply from `claude-code`, `pi`, `funkyoctopus` or
+`user` must have a matching request `updated` event with the same timestamp,
+harness and session. Quoted or fenced headings and an unlogged heading do not
+supply evidence. The check verifies the citation and store attribution, not the
+meaning of the answer or its applicability to the target entry. Store attribution
+is an audit trail, not cryptographic authentication.
 
 Actor permissions are implemented in [`src/policy.ts`](../src/policy.ts).
 Unattended workers run without a person to check a hold or grant, so they do not place
@@ -675,6 +684,38 @@ does not roll back lifecycle actions the agent already took. A write failure dur
 finish also exits 1 without acknowledging the backlog; writes completed before the
 failure are not rolled back. The summary reports logged agent closures, delivered
 decisions and the request id (or `none`); `--json` returns the saved run record.
+
+#### Applying the replies between reviews
+
+`lb bosun --apply-replies --runner <pi|claude|codex> --model <id>` can run on a
+separate low-priority systemd user timer every ten minutes plus jitter. An idle
+tick reads only `state/bosun/owner-review.json` and, if it names a valid id, that
+one global request. It does not recover unpointed requests, scan the store, read
+the log, create artifacts, or start a subprocess. It prints `no new reply` (or a
+JSON skip record) unless the active managed request has an attributed owner reply
+newer than its `lastAppliedReply` watermark. Only `claude-code`, `pi`, `funkyoctopus`
+and `user` count. The watermark uses UTC seconds plus a one-based ordinal among
+owner replies in that second, so multiple replies in the same second are not lost.
+A nightly rewrite of the same request preserves the watermark; a replacement starts fresh.
+
+On the slow path, Leeboard corroborates new reply headings against the lifecycle
+log before starting the runner. `bosun/apply-prompt.md` provides the questions,
+the new replies and the entries the questions name. The agent acts as `bosun`
+through `lb`, citing the full request id in every `--note` or `--reason`. It leaves
+ambiguous or unanswered items alone and reports numbered outcomes under
+`## Applied` and `## Unclear`. A clear answer to keep an entry counts as applied.
+The prompt limits intended behavior, not permissions. Run artifacts are saved
+under `state/bosun/apply-<UTC timestamp>-<random hex>/`.
+
+After a clean run, Leeboard rechecks the active request under the store lock and
+appends a Bosun-attributed receipt. It closes the request only if all displayed
+questions were reported applied, the questions still match, and no newer owner
+reply arrived. A receipt reporting unclear items leaves the request open. A bare
+`Applied.` is accepted only as an unconfirmed report and never closes the request.
+Leeboard writes the processed reply watermark last; this pass does not move the
+owner digest cursor. An unclean runner, invalid report or delivery error exits 1
+without advancing the watermark. The next tick can retry; neither agent actions
+nor store writes completed before an I/O failure are rolled back.
 
 ## 11. Owner review and measurement
 

@@ -326,8 +326,9 @@ Agents write freely, so something has to keep the store small and consistent.
   new Claude Code memory notes into entries, merges duplicates, resolves clear
   contradictions, fixes titles and scopes, and retires entries that fail the admission
   test, and writes a report listing everything it changed or left in doubt. Its prompt
-  confines it to `lb`, and `lb` refuses to let Bosun purge or revoke an entry the owner
-  wrote. The agent has a real shell, so use a runner and model you trust
+  tells it to use `lb`. Bosun cannot purge entries, and a revoke of a `user-stated`
+  entry must cite the full id of a Bosun-authored request with a logged owner reply.
+  The agent has a real shell, so use a runner and model you trust
   ([SECURITY.md](SECURITY.md)). `--if-changed` skips the agent when nothing is new.
 - `lb bosun --review` checks the owner's backlog and closes only work it can verify
   from the store or local files. It delivers up to five questions in one inbox request
@@ -345,15 +346,29 @@ Read what Bosun changed with `lb review`. To run the owner review by hand:
 lb bosun --review --runner codex --model <id> --decisions-to project:leeboard
 ```
 
-Questions appear in the addressed inbox. Reply with `lb reply <id> --body 'Your answer'`.
-Later reviews preserve replies but do not apply them. A clean review marks the pre-run
-backlog as seen; changes made during the run still appear in the next digest.
+Questions appear in the addressed inbox. Reply there in plain words (for example,
+“drop the first, keep the hold”), or run `lb reply <id> --harness user --body 'Your answer'`.
+Replies attributed to `claude-code`, `pi`, `funkyoctopus` or `user` qualify. Later reviews
+preserve replies but do not apply them. A clean review marks the pre-run backlog as seen;
+changes made during the run still appear in the next digest.
 
-### Run it daily
+To apply new replies without waiting for the scheduled check:
 
-`deploy/` has a systemd user timer (Linux) that runs full or quick maintenance, then
-optionally the owner review, before committing and pushing the store. When a successful
-review changes the inbox request, the job can show a desktop alert with its id.
+```bash
+lb bosun --apply-replies --runner codex --model <id>
+```
+
+With `no new reply`, no agent ran. Otherwise Bosun posts an `Applied`/`Unclear` receipt.
+An unclear or unanswered item is left alone; answer it in a new reply. Bosun closes
+the request once the run confirms all displayed decisions and no newer reply is waiting.
+
+### Schedule Bosun
+
+On Linux, `deploy/` has a systemd user timer that runs full or quick maintenance, then
+optionally the owner review, before committing and pushing the store. Enable the separate
+reply check with `systemctl --user enable --now leeboard-bosun-replies.timer` after
+installing the units and configuring the review model. It checks every ten minutes plus
+up to a minute of jitter. Both jobs can show desktop alerts with the request id.
 See [deploy/README.md](deploy/README.md).
 
 ## Environment
@@ -370,7 +385,7 @@ See [deploy/README.md](deploy/README.md).
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Usage error, or `bosun --full` / `bosun --review` did not finish cleanly |
+| 1 | Usage error, or `bosun --full`, `--review` or `--apply-replies` did not finish cleanly |
 | 2 | Credential-like text rejected; nothing was written |
 | 3 | `lb check` or `lb guard` found a blocking hold or an unreadable hold file |
 | 4 | Unknown or ambiguous id |
