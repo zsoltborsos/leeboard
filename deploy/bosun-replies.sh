@@ -22,11 +22,17 @@ printf '%s\n' "$result"
 fields="$(node -e '
   const result = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
   const id = typeof result.requestId === "string" && /^request-[a-z0-9-]+$/.test(result.requestId) ? result.requestId : "";
-  console.log(result.requestChanged === true, result.applied === true, id);
+  const gaveUp = result.skipped === true && result.notify === true
+    && result.reason === "giving up after 3 failed attempts on this reply";
+  console.log(result.requestChanged === true, result.applied === true, gaveUp, id);
 ' <<< "$result")"
-read -r changed applied request_id <<< "$fields"
-if [ "$applied" = true ] && [ -n "$request_id" ] && command -v notify-send >/dev/null; then
-  notify-send 'Bosun owner replies' "Request: $request_id" || :
+read -r changed applied gave_up request_id <<< "$fields"
+if [ -n "$request_id" ] && command -v notify-send >/dev/null; then
+  if [ "$gave_up" = true ]; then
+    notify-send 'Bosun owner replies' "Giving up after 3 failed attempts. Request: $request_id" || :
+  elif [ "$applied" = true ]; then
+    notify-send 'Bosun owner replies' "Request: $request_id" || :
+  fi
 fi
 
 if [ "$changed" = true ]; then

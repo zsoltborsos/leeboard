@@ -327,7 +327,8 @@ Agents write freely, so something has to keep the store small and consistent.
   contradictions, fixes titles and scopes, and retires entries that fail the admission
   test, and writes a report listing everything it changed or left in doubt. Its prompt
   tells it to use `lb`. Bosun cannot purge entries, and a revoke of a `user-stated`
-  entry must cite the full id of a Bosun-authored request with a logged owner reply.
+  entry must cite a Bosun decisions request that names the entry by full id and
+  has a logged owner reply after its last revision.
   The agent has a real shell, so use a runner and model you trust
   ([SECURITY.md](SECURITY.md)). `--if-changed` skips the agent when nothing is new.
 - `lb bosun --review` checks the owner's backlog and closes only work it can verify
@@ -359,8 +360,10 @@ lb bosun --apply-replies --runner codex --model <id>
 ```
 
 With `no new reply`, no agent ran. Otherwise Bosun posts an `Applied`/`Unclear` receipt.
-An unclear or unanswered item is left alone; answer it in a new reply. Bosun closes
-the request once the run confirms all displayed decisions and no newer reply is waiting.
+If a reply is unclear or the questions changed before Bosun processed it, answer
+again in a new reply. After three failed attempts on the same reply, Bosun waits
+for a newer one instead of retrying. Bosun closes the request when a run confirms
+all displayed decisions and there are no stale or newer replies to address.
 
 ### Schedule Bosun
 

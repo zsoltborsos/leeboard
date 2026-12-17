@@ -1,3 +1,4 @@
+import { entryIdsIn, KINDS } from '../entry.js';
 import type { LogLine } from '../log.js';
 
 export interface RequestReply {
@@ -11,6 +12,11 @@ export const REPLY_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const lifecycleHeading = /^## (Reply|Released|Acknowledged|Closed|Revoked|Expired) \(([^,]+), ([^/\s]+)(?:\/(.*))?\)$/;
 const requestIdPattern = 'request-(?:[a-z0-9]+(?:-[a-z0-9]+)*-)?[0-9a-f]{4}';
 export const FULL_REQUEST_ID = new RegExp(`^${requestIdPattern}$`);
+const sluglessId = new RegExp(`(?<![A-Za-z0-9_-])(?:${KINDS.join('|')})-[0-9a-f]{4}(?![A-Za-z0-9_-])`, 'g');
+
+export function decisionEntryIds(text: string): string[] {
+  return [...new Set([...entryIdsIn(text), ...(text.match(sluglessId) ?? [])])];
+}
 
 export function requestIdsIn(text: string): string[] {
   return [...new Set(text.match(new RegExp(`(?<![A-Za-z0-9_-])${requestIdPattern}(?![A-Za-z0-9_-])`, 'g')))];
@@ -52,8 +58,27 @@ export function parseRequestReplies(body: string): { decisions: string; replies:
   return { decisions: lines.slice(0, decisionsEnd).join('\n').trimEnd(), replies };
 }
 
-/** Corroborate a heading against the existing body-free lifecycle log. */
-export function replyWasLogged(lines: readonly LogLine[], requestId: string, reply: RequestReply): boolean {
-  return lines.some((line) => line.event === 'updated' && line.id === requestId && line.kind === 'request'
-    && line.ts === reply.timestamp && line.harness === reply.harness && (line.session ?? 'unknown') === reply.session);
+/** Match reply headings in body order to distinct lifecycle events. Pass even consumed replies. */
+export function loggedReplies<R extends RequestReply>(
+  lines: readonly LogLine[], requestId: string, replies: readonly R[],
+): { reply: R; stale: boolean }[] {
+  const key = (ts: string, harness: string, session: string) => JSON.stringify([ts, harness, session]);
+  const updates = new Map<string, { positions: number[]; used: number }>();
+  let lastRevision = -1;
+  for (const [i, line] of lines.entries()) {
+    if (line.id !== requestId || line.kind !== 'request') continue;
+    if (line.event === 'revised') lastRevision = i;
+    if (line.event !== 'updated' || !line.harness) continue;
+    const attribution = key(line.ts, line.harness, line.session ?? 'unknown');
+    const matches = updates.get(attribution) ?? { positions: [], used: 0 };
+    matches.positions.push(i);
+    updates.set(attribution, matches);
+  }
+  const matched: { reply: R; stale: boolean }[] = [];
+  for (const reply of replies) {
+    const matches = updates.get(key(reply.timestamp, reply.harness, reply.session));
+    const position = matches?.positions[matches.used++];
+    if (position !== undefined) matched.push({ reply, stale: position < lastRevision });
+  }
+  return matched;
 }

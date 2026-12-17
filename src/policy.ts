@@ -1,6 +1,7 @@
-import { parseRequestReplies, type RequestReply, requestIdsIn } from './bosun/owner-replies.js';
+import { decisionEntryIds, loggedReplies, parseRequestReplies, requestIdsIn } from './bosun/owner-replies.js';
 import type { Author, Entry, Harness } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
+import type { LogLine } from './log.js';
 
 export type PolicyEntry = Pick<Entry, 'id' | 'kind' | 'author'>;
 
@@ -17,14 +18,16 @@ const OWNER_REVIEW: readonly string[] = ['claude-code', 'pi', 'funkyoctopus', 'u
 interface RevokeEvidence {
   reason: string;
   findExact: (id: string) => Entry | undefined;
-  wasLogged: (id: string, reply: RequestReply) => boolean;
+  logLines: () => readonly LogLine[];
 }
 
-function citesOwnerReply(evidence: RevokeEvidence): boolean {
+function citesOwnerReply(evidence: RevokeEvidence, targetId: string): boolean {
   return requestIdsIn(evidence.reason).some((id) => {
     const entry = evidence.findExact(id);
-    return entry?.kind === 'request' && entry.author.harness === 'bosun'
-      && parseRequestReplies(entry.body).replies.some((reply) => showsOwnerReview(reply) && evidence.wasLogged(id, reply));
+    if (entry?.kind !== 'request' || entry.author.harness !== 'bosun') return false;
+    const { decisions, replies } = parseRequestReplies(entry.body);
+    return decisionEntryIds(decisions).includes(targetId)
+      && loggedReplies(evidence.logLines(), id, replies.filter(showsOwnerReview)).some(({ stale }) => !stale);
   });
 }
 
@@ -62,7 +65,7 @@ export function requirePermission(identity: Author, request: PolicyAction, revok
     return;
   }
   if (identity.harness === 'bosun' && action === 'revoke' && entry.author.origin === 'user-stated') {
-    if (revokeEvidence && citesOwnerReply(revokeEvidence)) return;
+    if (revokeEvidence && citesOwnerReply(revokeEvidence, entry.id)) return;
     throw new LeeboardError(
       `cannot revoke ${entry.id}: Bosun may not revoke a user-stated entry; supersede it or flag it in the report`,
       EXIT.NOT_PERMITTED,

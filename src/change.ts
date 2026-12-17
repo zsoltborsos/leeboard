@@ -1,4 +1,3 @@
-import { replyWasLogged } from './bosun/owner-replies.js';
 import type { Ctx } from './context.js';
 import { assertNoCredentials } from './credentials.js';
 import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, projectScope, type RevisionBefore, type Status, timestamp } from './entry.js';
@@ -311,7 +310,7 @@ function transitionLocked(ctx: Ctx, store: StoreChange, idPrefix: string, action
         return undefined;
       }
     },
-    wasLogged: (id, reply) => replyWasLogged(lines ??= readLogSince(ctx.home, 0).lines, id, reply),
+    logLines: () => lines ??= readLogSince(ctx.home, 0).lines,
   } : undefined);
   requireApplies(entry, action, ctx.now);
   apply(ctx, entry, action, text);

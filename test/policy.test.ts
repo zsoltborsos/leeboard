@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeRequest, createEntry, replyToRequest, revokeEntry } from '../src/change.js';
+import { closeRequest, createEntry, replyToRequest, reviseEntry, revokeEntry } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
 import type { Author, Harness, Kind, Origin } from '../src/entry.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
@@ -184,8 +184,8 @@ function revokeWorld() {
   };
   const bosun: Ctx = { ...owner, identity: { harness: 'bosun', session: 'apply-1', origin: 'agent-inferred' } };
   const rule = createEntry(owner, { kind: 'rule', title: 'Protected rule', scope: 'global' });
-  const request = (actor: Ctx = bosun, body?: string) => createEntry(actor, {
-    kind: 'request', scope: 'global', title: 'Decisions', to: 'any', body,
+  const request = (actor: Ctx = bosun, tail = '') => createEntry(actor, {
+    kind: 'request', scope: 'global', title: 'Decisions', to: 'any', body: `- Drop ${rule.id}?\n\n${tail}`,
   });
   return { owner, bosun, rule, request };
 }
@@ -223,4 +223,25 @@ it('refuses revokes without an exact Bosun request citation and a logged owner r
     }));
     expect(snapshot()).toEqual(before);
   }
+});
+
+it('refuses a revoke if the target id is absent from the decisions even when it appears in the owner reply', () => {
+  const { owner, bosun, rule } = revokeWorld();
+  const request = createEntry(bosun, { kind: 'request', scope: 'global', title: 'Decisions', to: 'any', body: `- Drop ${rule.title}?` });
+  replyToRequest(owner, request.id, `Drop ${rule.id}.`);
+  expect(() => revokeEntry(bosun, rule.id, `See ${request.id}.`)).toThrow(expect.objectContaining({ exitCode: EXIT.NOT_PERMITTED }));
+});
+
+it('refuses a reply followed by a revision, using log order even within the same second', () => {
+  const { owner, bosun, rule, request } = revokeWorld();
+  const { id } = request();
+  const replied = replyToRequest(owner, id, 'Drop the first one.');
+  reviseEntry(bosun, id, { body: `- Keep this other rule?\n${replied.body}` });
+  const paths = [join(owner.home, 'global', 'entries', `${rule.id}.md`), join(owner.home, 'log.jsonl')];
+  const snapshot = () => paths.map((path) => readFileSync(path));
+  const before = snapshot();
+  expect(() => revokeEntry(bosun, rule.id, `See ${id}.`)).toThrow(expect.objectContaining({ exitCode: EXIT.NOT_PERMITTED }));
+  expect(snapshot()).toEqual(before);
+  replyToRequest(owner, id, 'Drop the second one.');
+  expect(revokeEntry(bosun, rule.id, `See ${id}.`).status).toBe('revoked');
 });

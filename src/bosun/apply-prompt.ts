@@ -1,12 +1,11 @@
 import { fileURLToPath } from 'node:url';
-import { type Entry, entryIdsIn, KINDS, serializeEntry } from '../entry.js';
+import { type Entry, serializeEntry } from '../entry.js';
 import type { PendingOwnerReplies } from './owner-decisions.js';
+import { decisionEntryIds } from './owner-replies.js';
 import { fenced } from './prompt.js';
 import { sections } from './review-prompt.js';
 
 export const APPLY_PROMPT_TEMPLATE = fileURLToPath(new URL('../../bosun/apply-prompt.md', import.meta.url));
-
-const sluglessId = new RegExp(`(?<![A-Za-z0-9_-])(?:${KINDS.join('|')})-[0-9a-f]{4}(?![A-Za-z0-9_-])`, 'g');
 
 function hasTitle(question: string, title: string): boolean {
   const literal = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -16,7 +15,7 @@ function hasTitle(question: string, title: string): boolean {
 function decisionEvidence(question: string, entries: Entry[]): string[] {
   const describe = (matches: Entry[], label: string) => matches.length === 1 ? serializeEntry(matches[0]!)
     : `${label}: ${matches.length === 0 ? 'no matching entry' : 'ambiguous entry'}`;
-  const ids = [...new Set([...entryIdsIn(question), ...(question.match(sluglessId) ?? [])])];
+  const ids = decisionEntryIds(question);
   if (ids.length > 0) return ids.map((id) => describe(entries.filter((entry) => entry.id === id), id));
 
   let matches = entries.filter((entry) => hasTitle(question, entry.title));
@@ -30,7 +29,7 @@ function decisionEvidence(question: string, entries: Entry[]): string[] {
   return [describe(matches, 'Decision target')];
 }
 
-export function renderApplyPrompt(template: string, batch: PendingOwnerReplies, entries: Entry[]): {
+export function renderApplyPrompt(template: string, batch: Pick<PendingOwnerReplies, 'request' | 'decisions' | 'replies'>, entries: Entry[]): {
   prompt: string; questionCount: number;
 } {
   const { request, decisions, replies } = batch;
@@ -58,6 +57,7 @@ export interface ApplyReport {
   unclearText: string;
   applied: boolean;
   allApplied: boolean;
+  empty?: true;
 }
 
 export function parseApplyReport(report: string, questionCount: number): ApplyReport | null {
@@ -85,5 +85,9 @@ export function parseApplyReport(report: string, questionCount: number): ApplyRe
   const appliedText = appliedSection.trim();
   const unclearText = unclearSection.trim();
   const applied = appliedText !== 'none';
-  return { appliedText, unclearText, applied, allApplied: applied && unclearText === 'none' && seen.size === questionCount };
+  if (seen.size !== questionCount) {
+    if (applied || unclearText !== 'none') return null;
+    return { appliedText, unclearText, applied: false, allApplied: false, empty: true };
+  }
+  return { appliedText, unclearText, applied, allApplied: applied && unclearText === 'none' };
 }

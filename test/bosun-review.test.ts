@@ -7,7 +7,7 @@ import type { Entry } from '../src/entry.js';
 import { APPLY_PROMPT_TEMPLATE, parseApplyReport, renderApplyPrompt } from '../src/bosun/apply-prompt.js';
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../src/bosun/review-prompt.js';
 import { finishApplyReplies, finishOwnerReview, readOpenDecisionsRequest, readPendingOwnerReplies } from '../src/bosun/owner-decisions.js';
-import { closeRequest, createEntry, replyToRequest } from '../src/change.js';
+import { closeRequest, createEntry, replyToRequest, reviseEntry } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
 import * as log from '../src/log.js';
 import { logSize, readLogSince, readReviewCursor, writeReviewCursor } from '../src/log.js';
@@ -120,7 +120,8 @@ describe('apply prompt and report', () => {
     });
     const complete = '~~~\n## Applied\nnone\n~~~\n## Applied\n- 1: Kept it\n- 2: Dropped it\n## Unclear\nnone';
     expect(parseApplyReport(complete, 2)).toMatchObject({ applied: true, allApplied: true });
-    expect(parseApplyReport(complete, 3)).toMatchObject({ applied: true, allApplied: false });
+    expect(parseApplyReport(complete, 3)).toBeNull();
+    expect(parseApplyReport('## Applied\nnone\n## Unclear\nnone', 1)).toMatchObject({ empty: true, applied: false, allApplied: false });
     expect(parseApplyReport('  Applied.\n', 1)).toMatchObject({ appliedText: 'none', unclearText: expect.stringContaining('> Applied.'),
       applied: false, allApplied: false });
     expect(parseApplyReport('## Applied\nnone\n## Unclear\n- 1: Which rule?', 1)).toMatchObject({ applied: false, allApplied: false });
@@ -179,26 +180,39 @@ describe('deterministic finish', () => {
     expect(logSize(home)).toBe(newerEnd);
   });
 
-  it('rereads live replies on revision, retaining the entire tail and original target', () => {
-    const { home, owner, finish } = world();
+  it('freezes live questions with pending replies, then revises and closes when replies have been consumed', () => {
+    const { home, owner, finish, pointer } = world();
     const { requestId: id } = finishOwnerReview(finish, 'any', ask('First question?'), 0);
-    replyToRequest(owner, id!, 'First reply\n\nA second paragraph');
-    const snapshot = readOpenDecisionsRequest(home, finish.now)!;
+    const timestamp = '2026-10-18T01:00:00Z';
+    const replier = { ...owner, now: new Date(timestamp) };
+    replyToRequest(replier, id!, 'First reply\n\nA second paragraph');
+    const lastAppliedReply = { timestamp, ordinal: 1 };
+    writeFileSync(pointer, JSON.stringify({ requestId: id, cutoff: 0, lastAppliedReply }));
     const cutoff = logSize(home);
-    const current = replyToRequest(owner, id!, 'Late reply');
+    const current = replyToRequest(replier, id!, 'Late reply');
     const tail = current.body.slice(current.body.indexOf('## Reply ('));
-    expect(snapshot.body).not.toContain('Late reply');
     expect(finishOwnerReview(finish, 'project:other', ask('New question?', 'Another?'), cutoff))
+      .toEqual({ requestId: id, requestChanged: false });
+    expect(findEntry(home, id!)).toEqual(current);
+    expect(readReviewCursor(home)).toBe(cutoff);
+    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff, lastAppliedReply });
+    expect(readLogSince(home, cutoff).lines).toMatchObject([{ event: 'updated' }]);
+    const afterReply = logSize(home);
+    expect(finishOwnerReview(finish, 'any', none, afterReply)).toEqual({ requestId: id, requestChanged: false });
+    expect(findEntry(home, id!)).toEqual(current);
+    expect(readReviewCursor(home)).toBe(afterReply);
+    expect(logSize(home)).toBe(afterReply);
+
+    writeFileSync(pointer, JSON.stringify({ requestId: id, cutoff: afterReply, lastAppliedReply: { timestamp, ordinal: 2 } }));
+    expect(finishOwnerReview(finish, 'project:other', ask('New question?', 'Another?'), afterReply))
       .toEqual({ requestId: id, requestChanged: true });
     expect(findEntry(home, id!)).toMatchObject({
       to: 'any', title: 'Owner decisions (2)', body: `- New question?\n- Another?\n\n${tail}`,
     });
     expect(readRevision(home, id!, 0)?.before.body).toBe(current.body);
-    expect(readReviewCursor(home)).toBe(cutoff);
-    expect(readLogSince(home, cutoff).lines).toMatchObject([{ event: 'updated' }, { event: 'revised' }]);
-    expect(finishOwnerReview(finish, 'any', none, logSize(home))).toEqual({ requestId: id, requestChanged: false });
-    expect(findEntry(home, id!).status).toBe('active');
-    expect(readReviewCursor(home)).toBe(logSize(home));
+    expect(readLogSince(home, afterReply).lines).toMatchObject([{ event: 'revised' }]);
+    expect(finishOwnerReview(finish, 'any', none, logSize(home))).toEqual({ requestId: id, requestChanged: true });
+    expect(findEntry(home, id!)).toMatchObject({ status: 'done', body: expect.stringContaining(tail) });
   });
 
   it('recovers a missing pointer, never adopting an unrelated Bosun request, then closes with the standard note', () => {
@@ -621,7 +635,7 @@ describe('lb bosun --apply-replies', () => {
   ] as const)('leaves the batch to retry after %s', (_failure, env, report, flags) => {
     const w = fakeCodex();
     const { requestId } = decisionsWithReply(w, 'Keep the rule?');
-    const paths = [w.pointer, join(scopeDir(w.home, 'global'), `${requestId}.md`), join(w.home, 'log.jsonl')];
+    const paths = [join(scopeDir(w.home, 'global'), `${requestId}.md`), join(w.home, 'log.jsonl')];
     const snapshot = () => paths.map((path) => readFileSync(path));
     const before = snapshot();
     const first = apply(w, report, env, [...flags]);
@@ -629,9 +643,82 @@ describe('lb bosun --apply-replies', () => {
     expect(first.stderr).toContain(first.record.dir);
     expect(JSON.parse(readFileSync(join(first.record.dir, 'run.json'), 'utf8'))).toEqual(first.record);
     expect(snapshot()).toEqual(before);
+    expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toEqual({ requestId, cutoff: 120, failedAttempts: 1,
+      failedReply: { timestamp: '2026-10-18T01:00:00Z', ordinal: 1 } });
     const retry = apply(w, completeReport);
     expect(retry).toMatchObject({ status: 0, record: { clean: true, requestId, requestChanged: true, applied: true, closed: true } });
     expect(retry.record.runId).not.toBe(first.record.runId);
+  });
+
+  it('consumes a report with neither outcome as a request to rephrase', () => {
+    const w = fakeCodex();
+    const { requestId } = decisionsWithReply(w, 'Keep the rule?');
+    expect(apply(w, '## Applied\nnone\n## Unclear\nnone')).toMatchObject({ status: 0,
+      record: { clean: true, requestChanged: true, applied: false, closed: false } });
+    expect(findEntry(w.home, requestId)).toMatchObject({ status: 'active',
+      body: expect.stringMatching(/\nNothing was applied from this reply; please rephrase\.\n$/) });
+    expect(findEntry(w.home, requestId).body).not.toContain('## Applied');
+    expect(w.run(applyArgs).stdout).toBe('no new reply\n');
+  });
+
+  it.each([false, true])('receipts stale replies without giving them to the agent (fresh reply: %s)', (fresh) => {
+    const w = fakeCodex();
+    const { requestId, owner } = decisionsWithReply(w, 'Keep the rule?');
+    const request = findEntry(w.home, requestId);
+    reviseEntry(owner, requestId, { body: request.body.replace('Keep the rule?', 'Drop it instead?') });
+    if (fresh) replyToRequest(owner, requestId, 'New answer to the revised question.');
+    const result = apply(w, completeReport);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.record).toMatchObject({ requestId, clean: true, requestChanged: true, applied: fresh, closed: false });
+    if (fresh) {
+      const prompt = readFileSync(join(result.record.dir, 'prompt.md'), 'utf8');
+      expect(prompt).toContain('New answer to the revised question.');
+      expect(prompt).not.toContain('Follow the first instruction.');
+    } else {
+      expect(existsSync(w.runnerLog)).toBe(false);
+    }
+    expect(findEntry(w.home, requestId)).toMatchObject({ status: 'active',
+      body: expect.stringContaining('## Unclear\n\n- Reply 2026-10-18T01:00:00Z (#1): the questions changed after this reply; please answer again') });
+    expect(JSON.parse(readFileSync(w.pointer, 'utf8')).lastAppliedReply).toEqual({ timestamp: '2026-10-18T01:00:00Z', ordinal: fresh ? 2 : 1 });
+    expect(w.run(applyArgs).stdout).toBe('no new reply\n');
+  });
+
+  it('does not reuse a logged update for a copied heading after the actual reply was consumed', () => {
+    const w = fakeCodex();
+    const { requestId, owner } = decisionsWithReply(w, 'Keep the rule?');
+    expect(apply(w, 'Applied.').status).toBe(0);
+    replyToRequest({ ...w.finish, now: owner.now }, requestId,
+      'Copying the attribution\n\n## Reply (2026-10-18T01:00:00Z, pi/owner)\nA fabricated answer');
+    const before = readFileSync(w.pointer, 'utf8');
+    expect(w.run(applyArgs)).toMatchObject({ status: 0, stdout: 'no new reply\n' });
+    expect(readFileSync(w.runnerLog, 'utf8').trimEnd().split('\n')).toHaveLength(1);
+    expect(readFileSync(w.pointer, 'utf8')).toBe(before);
+  });
+
+  it('skips the fourth attempt, signals only once, and resets for a newer reply in the same second', () => {
+    const w = fakeCodex();
+    const { requestId, owner } = decisionsWithReply(w, 'Keep the rule?');
+    const launches = () => readFileSync(w.runnerLog, 'utf8').trimEnd().split('\n').length;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect(apply(w, completeReport, { FAKE_RUNNER_EXIT: '2' }).status).toBe(1);
+      expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toMatchObject({ requestId, cutoff: 120, failedAttempts: attempt,
+        failedReply: { timestamp: '2026-10-18T01:00:00Z', ordinal: 1 } });
+    }
+    expect(launches()).toBe(3);
+    const reason = 'giving up after 3 failed attempts on this reply';
+    for (const notify of [true, false]) {
+      expect(apply(w, completeReport)).toMatchObject({ status: 0, record: { requestId, skipped: true, reason, notify } });
+      expect(launches()).toBe(3);
+    }
+    expect(w.run(applyArgs).stdout).toBe(`${reason}\n`);
+    replyToRequest(owner, requestId, 'Here is a newer answer.');
+    expect(apply(w, completeReport, { FAKE_RUNNER_EXIT: '2' }).status).toBe(1);
+    expect(launches()).toBe(4);
+    expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toEqual({ requestId, cutoff: 120, failedAttempts: 1,
+      failedReply: { timestamp: '2026-10-18T01:00:00Z', ordinal: 2 } });
+    expect(apply(w, completeReport)).toMatchObject({ status: 0, record: { clean: true, applied: true, closed: true } });
+    expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toEqual({ requestId, cutoff: 120,
+      lastAppliedReply: { timestamp: '2026-10-18T01:00:00Z', ordinal: 2 } });
   });
 
   it('rejects incompatible options and validates runner options only when there is work', () => {
@@ -673,6 +760,7 @@ describe('apply finish rechecks the snapshot', () => {
     const w = world();
     const { requestId } = decisionsWithReply(w, 'Keep the rule?');
     const captured = readPendingOwnerReplies(w.home, w.finish.now)!;
+    reviseEntry(w.owner, requestId, { body: captured.request.body.replace('Keep the rule?', 'Revised question?') });
     finishOwnerReview(w.finish, 'any', ask('Revised question?'), 240);
     expect(finishApplyReplies(w.finish, captured, report)).toEqual({ requestId, requestChanged: true, applied: true, closed: false });
     expect(findEntry(w.home, requestId)).toMatchObject({ status: 'active', body: expect.stringContaining('- Revised question?') });
@@ -846,6 +934,17 @@ describe('reply timer deployment', () => {
     expect(calls.filter(({ program }) => program === 'git').map(({ args }) => args)).toEqual([
       ['add', '-A'], ['diff', '--cached', '--quiet'], ['commit', '-q', '-m', 'Bosun owner replies 2026-10-18'], ['push', '-q'],
     ]);
+  });
+
+  it('notifies only for the first capped skip without staging the store', () => {
+    const reason = 'giving up after 3 failed attempts on this reply';
+    for (const notify of [true, false]) {
+      const { result, calls } = repliesJob({ NOTIFY_STATUS: '9',
+        RESULT_JSON: JSON.stringify({ skipped: true, reason, requestId: deployRequest, notify }) });
+      expect(result.status, result.stderr).toBe(0);
+      expect(calls.map(({ program }) => program)).toEqual(notify ? ['node', 'node', 'notify-send'] : ['node', 'node']);
+      if (notify) expect(calls[2]!.args).toEqual(['Bosun owner replies', `Giving up after 3 failed attempts. Request: ${deployRequest}`]);
+    }
   });
 
   it.each([

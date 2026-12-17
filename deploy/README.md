@@ -44,8 +44,10 @@ An idle tick starts no agent, notifier or Git. A successful delivery that confir
 applied decision can show a best-effort alert with just the request id. A receipt, even
 one reporting only unclear items, triggers the same store staging and conditional commit
 and push as the daily job if there is a staged diff. Failed runs do not publish from this
-job. Its service uses `Nice=19`, idle I/O scheduling and a 35-minute service timeout.
-Systemd does not restart the same oneshot service while it is still running.
+job. After three failed attempts on the same reply, the first scheduled skip can send
+one best-effort alert; no agent runs again until a newer reply arrives. The service uses
+`Nice=19`, idle I/O scheduling and a 35-minute service timeout. Systemd does not
+restart the same oneshot service while it is still running.
 
 ## Requirements
 

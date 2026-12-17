@@ -71,8 +71,9 @@ First public release.
   five questions in one inbox request, with an optional desktop alert on changes.
 - `lb bosun --apply-replies` applies new owner replies and records what was applied
   or unclear. A low-priority ten-minute systemd timer checks for replies without
-  starting an agent on idle ticks. Bosun can revoke a `user-stated` entry only when
-  the reason cites a Bosun request with a logged owner reply.
+  starting an agent on idle ticks. Bosun skips stale replies and stops retrying
+  after three failures on the same reply. A `user-stated` revoke must cite a Bosun
+  request whose decisions name the entry by full id and have a current owner reply.
 - A systemd user timer for a daily Bosun pass that commits and pushes the store
   (`deploy/`).
 - The `memory` and `catchup` agent skills (`skills/`).

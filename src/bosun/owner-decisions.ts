@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { changeStore, createEntry } from '../change.js';
 import type { Ctx } from '../context.js';
 import { type Entry, isActive } from '../entry.js';
-import { isOwnerReviewFinishSession, readReviewCursor, writeReviewCursor } from '../log.js';
+import { isOwnerReviewFinishSession, readLogSince, readReviewCursor, writeReviewCursor } from '../log.js';
 import { showsOwnerReview } from '../policy.js';
 import { listEntries, readEntry, writeFileAtomic } from '../store.js';
 import type { ApplyReport } from './apply-prompt.js';
-import { FULL_REQUEST_ID, parseRequestReplies, REPLY_TIMESTAMP, type RequestReply } from './owner-replies.js';
+import { FULL_REQUEST_ID, loggedReplies, parseRequestReplies, REPLY_TIMESTAMP, type RequestReply } from './owner-replies.js';
 import type { Decisions } from './review-prompt.js';
 
 const pointerPath = (home: string) => join(home, 'state', 'bosun', 'owner-review.json');
@@ -21,20 +21,34 @@ interface ReviewPointer {
   requestId: string | null;
   cutoff?: number;
   lastAppliedReply?: ReplyWatermark;
+  failedReply?: ReplyWatermark;
+  failedAttempts?: number;
+  failureReported?: true;
+}
+
+type UncheckedWatermark = { timestamp?: unknown; ordinal?: unknown } | null;
+
+function readWatermark(value: UncheckedWatermark | undefined): ReplyWatermark | undefined {
+  const { timestamp, ordinal } = value ?? {};
+  return typeof timestamp === 'string' && REPLY_TIMESTAMP.test(timestamp)
+    && typeof ordinal === 'number' && Number.isSafeInteger(ordinal) && ordinal > 0 ? { timestamp, ordinal } : undefined;
 }
 
 function readPointer(home: string): ReviewPointer {
   try {
     const state = JSON.parse(readFileSync(pointerPath(home), 'utf8')) as {
-      requestId?: unknown; cutoff?: unknown; lastAppliedReply?: { timestamp?: unknown; ordinal?: unknown } | null;
+      requestId?: unknown; cutoff?: unknown; lastAppliedReply?: UncheckedWatermark;
+      failedReply?: UncheckedWatermark; failedAttempts?: unknown; failureReported?: unknown;
     } | null;
     const cutoff = state?.cutoff;
-    const { timestamp, ordinal } = state?.lastAppliedReply ?? {};
+    const attempts = state?.failedAttempts;
     return {
       requestId: typeof state?.requestId === 'string' ? state.requestId : null,
       cutoff: typeof cutoff === 'number' && Number.isSafeInteger(cutoff) && cutoff >= 0 ? cutoff : undefined,
-      lastAppliedReply: typeof timestamp === 'string' && REPLY_TIMESTAMP.test(timestamp)
-        && typeof ordinal === 'number' && Number.isSafeInteger(ordinal) && ordinal > 0 ? { timestamp, ordinal } : undefined,
+      lastAppliedReply: readWatermark(state?.lastAppliedReply),
+      failedReply: readWatermark(state?.failedReply),
+      failedAttempts: typeof attempts === 'number' && Number.isSafeInteger(attempts) && attempts > 0 ? attempts : undefined,
+      failureReported: state?.failureReported === true ? true : undefined,
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -70,6 +84,8 @@ export interface PendingOwnerReplies {
   request: Entry;
   decisions: string;
   replies: OwnerReply[];
+  /** Include consumed headings so each can claim its own log event in body order. */
+  allReplies: OwnerReply[];
 }
 
 function isNewer(reply: ReplyWatermark, last: ReplyWatermark | undefined): boolean {
@@ -81,17 +97,27 @@ function pendingForPointer(home: string, now: Date, pointer: ReviewPointer): Pen
   if (!requestId || !FULL_REQUEST_ID.test(requestId)) return null;
   const request = readEntry(home, 'global', requestId);
   if (!request || request.id !== requestId || request.scope !== 'global' || !isManagedRequest(request, now)) return null;
+  return pendingInRequest(request, lastAppliedReply);
+}
+
+function pendingInRequest(request: Entry, lastAppliedReply: ReplyWatermark | undefined): PendingOwnerReplies | null {
   const parsed = parseRequestReplies(request.body);
   const ordinals = new Map<string, number>();
-  const replies: OwnerReply[] = [];
+  const allReplies: OwnerReply[] = [];
   for (const reply of parsed.replies) {
     if (!showsOwnerReview(reply)) continue;
     const ordinal = (ordinals.get(reply.timestamp) ?? 0) + 1;
     ordinals.set(reply.timestamp, ordinal);
-    const numbered = { ...reply, ordinal };
-    if (isNewer(numbered, lastAppliedReply)) replies.push(numbered);
+    allReplies.push({ ...reply, ordinal });
   }
-  return replies.length ? { request, decisions: parsed.decisions, replies } : null;
+  const replies = allReplies.filter((reply) => isNewer(reply, lastAppliedReply));
+  return replies.length ? { request, decisions: parsed.decisions, replies, allReplies } : null;
+}
+
+export function confirmPendingReplies(home: string, batch: PendingOwnerReplies): { reply: OwnerReply; stale: boolean }[] {
+  const pending = new Set(batch.replies);
+  return loggedReplies(readLogSince(home, 0).lines, batch.request.id, batch.allReplies)
+    .filter(({ reply }) => pending.has(reply));
 }
 
 /** The idle tick reads only the pointer and, when it names a valid id, one global entry. */
@@ -122,9 +148,12 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
     const request = resolveRequest(store.entries(), last.requestId, now);
     let requestId = request?.id ?? null;
     let requestChanged = false;
-    const tail = request ? replyTail(request.body) : '';
+    const pending = request && pendingInRequest(request, request.id === last.requestId ? last.lastAppliedReply : undefined);
+    // Acknowledge the review without changing the questions the owner answered.
+    const frozen = pending && confirmPendingReplies(home, pending).length > 0;
     const { questions, omitted } = decisions;
-    if (questions.length > 0) {
+    if (!frozen && questions.length > 0) {
+      const tail = request ? replyTail(request.body) : '';
       const title = `Owner decisions (${questions.length})`;
       let body = questions.map((question) => `- ${question}\n`).join('');
       if (omitted > 0) body += `\n${omitted} more ${omitted === 1 ? 'question is' : 'questions are'} in the run report.\n`;
@@ -136,12 +165,12 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
         store.revise(request.id, { title, body });
         requestChanged = true;
       }
-    } else if (request && !tail) {
+    } else if (!frozen && request) {
       store.closeRequest(request.id, 'No decisions left');
       requestChanged = true;
     }
     const pointedId = requestId ?? last.requestId;
-    writePointer(home, { requestId: pointedId, cutoff, lastAppliedReply: pointedId === last.requestId ? last.lastAppliedReply : undefined });
+    writePointer(home, { ...(pointedId === last.requestId ? last : {}), requestId: pointedId, cutoff });
     if (readReviewCursor(home) <= cutoff) writeReviewCursor(home, cutoff);
     return { requestId, requestChanged };
   });
@@ -154,25 +183,78 @@ export interface ApplyDelivery {
   applied: boolean;
 }
 
-export function finishApplyReplies(actor: Ctx, processed: PendingOwnerReplies, report: ApplyReport): ApplyDelivery {
-  const { home, now } = actor;
+function matchingPending(actor: Ctx, pointer: ReviewPointer, batch: PendingOwnerReplies): PendingOwnerReplies | null {
+  if (pointer.requestId !== batch.request.id || batch.replies.length === 0) return null;
+  const current = pendingForPointer(actor.home, actor.now, pointer);
+  if (!current || !batch.replies.every((reply) => current.replies.some((candidate) =>
+    candidate.timestamp === reply.timestamp && candidate.ordinal === reply.ordinal && candidate.harness === reply.harness
+    && candidate.session === reply.session && candidate.text === reply.text))) return null;
+  return current;
+}
+
+function newestReply(batch: PendingOwnerReplies): ReplyWatermark {
+  const { timestamp, ordinal } = batch.replies.reduce((latest, reply) => isNewer(reply, latest) ? reply : latest);
+  return { timestamp, ordinal };
+}
+
+function sameReply(a: ReplyWatermark, b: ReplyWatermark | undefined): boolean {
+  return a.timestamp === b?.timestamp && a.ordinal === b.ordinal;
+}
+
+const FAILURE_CAP = 3;
+export const APPLY_FAILURE_REASON = `giving up after ${FAILURE_CAP} failed attempts on this reply`;
+
+export function recordApplyFailure(actor: Ctx, batch: PendingOwnerReplies): void {
+  const latest = newestReply(batch);
+  changeStore(actor, () => {
+    const pointer = readPointer(actor.home);
+    if (!matchingPending(actor, pointer, batch) || (pointer.failedReply && isNewer(pointer.failedReply, latest))) return;
+    const attempts = sameReply(latest, pointer.failedReply) ? pointer.failedAttempts ?? 0 : 0;
+    if (attempts >= FAILURE_CAP) return;
+    writePointer(actor.home, { ...pointer, failedReply: latest, failedAttempts: attempts + 1, failureReported: undefined });
+  });
+}
+
+/** Undefined allows a run; a capped reply surfaces a one-shot alert with the first skip. */
+export function checkApplyFailureCap(actor: Ctx, batch: PendingOwnerReplies): { notify: boolean } | undefined {
+  const latest = newestReply(batch);
+  const capped = (pointer: ReviewPointer) => pointer.requestId === batch.request.id
+    && sameReply(latest, pointer.failedReply) && (pointer.failedAttempts ?? 0) >= FAILURE_CAP;
+  if (!capped(readPointer(actor.home))) return undefined;
+  return changeStore(actor, () => {
+    const pointer = readPointer(actor.home);
+    if (!capped(pointer) || !matchingPending(actor, pointer, batch)) return undefined;
+    if (pointer.failureReported) return { notify: false };
+    writePointer(actor.home, { ...pointer, failureReported: true });
+    return { notify: true };
+  });
+}
+
+export function finishApplyReplies(
+  actor: Ctx, processed: PendingOwnerReplies, report: ApplyReport, stale: readonly OwnerReply[] = [],
+): ApplyDelivery {
+  const { home } = actor;
   const requestId = processed.request.id;
   const skipped = { requestId, requestChanged: false, applied: false, closed: false };
   return changeStore(actor, (store) => {
     const pointer = readPointer(home);
-    if (pointer.requestId !== requestId || processed.replies.length === 0) return skipped;
-    const current = pendingForPointer(home, now, pointer);
-    if (!current || !processed.replies.every((reply) => current.replies.some((candidate) =>
-      candidate.timestamp === reply.timestamp && candidate.ordinal === reply.ordinal && candidate.harness === reply.harness
-      && candidate.session === reply.session && candidate.text === reply.text))) return skipped;
+    const current = matchingPending(actor, pointer, processed);
+    if (!current) return skipped;
 
-    const { timestamp, ordinal } = processed.replies.reduce((latest, reply) => isNewer(reply, latest) ? reply : latest);
-    const lastAppliedReply = { timestamp, ordinal };
-    const close = report.allApplied && current.decisions === processed.decisions
-      && !current.replies.some((reply) => isNewer(reply, lastAppliedReply));
-    store.replyRequest(requestId, `## Applied\n\n${report.appliedText}\n\n## Unclear\n\n${report.unclearText}`);
+    const lastAppliedReply = newestReply(processed);
+    const close = report.allApplied && stale.length === 0 && current.decisions === processed.decisions
+      && !(current.replies.some((reply) => isNewer(reply, lastAppliedReply))
+        && confirmPendingReplies(home, current).some(({ reply }) => isNewer(reply, lastAppliedReply)));
+    const staleNotes = stale.map(({ timestamp, ordinal }) =>
+      `- Reply ${timestamp} (#${ordinal}): the questions changed after this reply; please answer again`);
+    const rephrase = 'Nothing was applied from this reply; please rephrase.';
+    const unclear = [report.empty ? rephrase : report.unclearText === 'none' ? '' : report.unclearText, ...staleNotes]
+      .filter(Boolean).join('\n\n') || 'none';
+    const receipt = report.empty && stale.length === 0 ? rephrase
+      : `## Applied\n\n${report.appliedText}\n\n## Unclear\n\n${unclear}`;
+    store.replyRequest(requestId, receipt);
     if (close) store.closeRequest(requestId, `All decisions applied for ${requestId}`);
-    writePointer(home, { ...pointer, lastAppliedReply });
+    writePointer(home, { requestId, cutoff: pointer.cutoff, lastAppliedReply });
     return { requestId, requestChanged: true, applied: report.applied, closed: close };
   });
 }
