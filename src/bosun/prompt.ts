@@ -35,7 +35,7 @@ export function capNote(content: string): string {
   return `${kept}\n[… truncated at 4 KB; read the file for the rest]\n`;
 }
 
-function fenced(content: string): string {
+export function fenced(content: string): string {
   const longest = Math.max(0, ...[...content.matchAll(/`+/g)].map((match) => match[0].length));
   const fence = '`'.repeat(Math.max(3, longest + 1));
   return `${fence}markdown\n${content.replace(/\n?$/, '\n')}${fence}\n`;
