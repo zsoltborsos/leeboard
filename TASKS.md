@@ -7,16 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T7 Review the owner's backlog nightly
-- Status: doing
-- Updated: 2026-12-17
-- Summary: A nightly Bosun mode closes what is provably done and asks the owner at most five questions in one inbox request.
-
-**Evidence:** the owner's review backlog grows unread, and Bosun's daily report repeats the
-same stale holds and contradictions. Helmraiser task `bosun-owner-review`, after T6.
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T8 Apply the owner's replies within ten minutes
 - Status: doing
 - Updated: 2026-12-17

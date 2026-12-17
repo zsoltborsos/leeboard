@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-17 (main @ acb68c6)
+As of: 2026-12-17 (main @ 0dbb1d1)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -76,6 +76,9 @@ recheck on an idle machine (see `TASKS.md`).
 - **Bosun runners.** The full pass runs through `pi`, `claude` or `codex`. In a fixture trial
   on 17 Dec, a small Codex model at high reasoning scored 92 of 100 (two runs, no false
   retirements, about 5 minutes each), a usable fallback; at medium it scored 70.
+- **Owner review.** `lb bosun --review` closes only provably finished holds, requests and
+  handoffs, and keeps at most five owner questions in one decisions request. The daily
+  job runs it after the full pass when its runner and model are configured.
 - **Harness integration.** Instructions plus the `memory` and `catchup` skills
   (`skills/`), and two Claude Code hooks documented in the README: a `compact`
   `SessionStart` re-brief and a `SubagentStart` brief injection. The `helmraiser` harness
@@ -97,9 +100,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,858 tests pass, including identity/validation ordering and
+Build, typecheck and all 1,904 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,856 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(1,902 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two
