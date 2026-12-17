@@ -50,8 +50,9 @@ First public release.
   (exit 5), and Bosun expires it whatever its kind. A write whose `until` has already
   passed exits 1. `supersede` also refuses a replacement that is not active (exit 5).
 - `lb review`, the owner's digest of new, changed and closed entries (new entries name
-  their creator; changed and closed ones name who made the change), and `lb usage`, a
-  count of observed brief and check calls with sample sizes.
+  their creator; changed and closed ones name who made the change), and `lb usage`,
+  which reports elapsed brief and check timing, brief trims, blocking hold ids, and
+  show/search usage with sample sizes. Search text is never logged.
 - `lb review` shows the owner's digest without moving the cursor unless `--mark-seen` is given.
 - In-place revision of entries with archived previous versions, and a store-wide lock for
   revisions and lifecycle changes.

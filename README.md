@@ -140,11 +140,15 @@ lb search pipefail                # find active entries (--all adds closed and l
 lb delta --session "$SESSION_ID"  # what other sessions changed since your brief
 lb review                         # the owner's digest of what changed
 lb review --mark-seen             # show the digest and mark it seen
-lb usage                          # how often briefs and checks actually ran
+lb usage [--since <ISO date or timestamp>] [--json]
 ```
 
+`lb usage` reports observed brief and check timing (excluding Node startup), brief trims,
+blocking hold ids, and show/search counts, with sample sizes.
+
 Active list/search views exclude entries past their `until`. All-status views and
-`lb show` report them as `lapsed` without writing the store; Bosun later expires them.
+`lb show` report them as `lapsed` without changing entries; Bosun later expires them.
+Successful `show` and `search` calls record usage counts, never the search text.
 
 Run `lb --help` for every command. `lb --version` (or `lb -v`) prints the installed
 Leeboard package version. `lb release`, `ack`, `reply`, `close`, `revoke`,

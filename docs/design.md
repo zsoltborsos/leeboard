@@ -325,7 +325,8 @@ lb guard   <tag> [--cwd <dir>] -- <command> [args…]
 lb hooks   install|remove [--cwd <dir>]
                                 manage Leeboard's Git pre-push hook
 lb review  [--mark-seen] [--json] owner digest of changes; marks it seen only on request
-lb usage   [--since <ISO date>]  observed brief and check usage
+lb usage   [--since <ISO date>] [--json]
+                                observed brief, check, show and search usage
 
 lb add <rule|reference|grant|hold|handoff|request> --title <t> [--body <text>|-] [--scope <s>]
 lb hold    --title <t> --release <text> [--blocks a,b] [--until <date>]
@@ -355,7 +356,8 @@ resolved project, else `global`. `lb search` is a case-insensitive substring mat
 titles and bodies, across all scopes. `lb list` and `lb search` show active entries only;
 `--all` adds closed and lapsed ones. Active views exclude lapsed entries;
 `lb list --status lapsed` selects exactly those entries. `lb show` reports `lapsed` in
-both text and JSON. These reads never expire entries or write the store or log.
+both text and JSON. These reads never expire entries or write the change log;
+successful `show` and `search` calls can append usage records (§11).
 A list filtered by author (`--session`, `--harness`) shows every status unless
 `--status` is given, since it answers "what did this run write".
 
@@ -633,15 +635,41 @@ run the fixture through a fake runner, where the ideal changes score 100.
 new since the owner last marked the digest as seen; `lb review` lists it with ids. The
 owner replies in plain words ("drop 3, fix 5") and the agent applies it.
 
-**Measurement.** There is no "was this helpful?" prompt. `lb brief` and `lb check` each
-append one record (time, harness, session, project, directory, and entry count and size
-or tag and outcome) to `state/usage.jsonl`. `lb guard` counts as a check and records
-identity the same way, with `guard: true`. The write is best-effort and never changes
-the command's output or exit code; a record containing credential-like text is dropped.
-`lb usage [--since <ISO date or timestamp>]` reports, for brief and check separately:
-calls, distinct sessions, anonymous calls (no session id), sessions by harness, calls by
-project or by tag, and for checks how many blocked. Every figure carries its sample size
-`n`, and a sample under 10 is marked.
+**Measurement.** There is no "was this helpful?" prompt. Each record appended to
+`state/usage.jsonl` carries `ts` (wall-clock timestamp), `harness`, `session`, `project`
+and `cwd` for the caller, plus `ms`: whole monotonic milliseconds from the start of
+`run()` to preparing the usage write. Node startup and the guarded child are not included.
+
+| `command` | Other fields |
+|---|---|
+| `brief` | `entries` shown, `chars` in the rendered text, and `dropped` entry lines trimmed (zero if none). These describe the text brief even in JSON mode. |
+| `check` | `tag` and `blocked`; `holds` is present only when blocked and lists the full ids of active blocking holds. An unreadable hold file can block but contributes no id (`holds: []` when only unreadable files blocked). `lb guard` records a check with `guard: true`. |
+| `show` | On success, the resolved entry's full `id` and `kind`. |
+| `search` | On success, `hits`, the number of results printed. Search text is never logged. |
+
+The write is best-effort and never changes the command's output or exit code; a record
+containing credential-like text is dropped.
+
+`lb usage [--since <ISO date or timestamp>] [--json]` reports all calls at or after the
+cutoff (inclusive), or all recorded calls when no cutoff is given:
+
+- Brief: calls, distinct sessions, anonymous calls, sessions by harness, calls by project,
+  median and p90 elapsed milliseconds, calls that trimmed entries, and median lines trimmed
+  (including zeros).
+- Check (including guard): calls, blocked calls, distinct sessions, anonymous calls, calls
+  by tag, median and p90 elapsed milliseconds, and the ten holds that blocked the most calls.
+  Each hold counts at most once per call.
+- Show: calls, distinct sessions, and the ten most-shown entry ids.
+- Search: calls and searches with no hits.
+
+Every figure carries its sample size `n`; text marks samples under 10. Session counts
+use distinct `(harness, session)` pairs, with `n` counting calls that have a session id.
+Rankings sort by descending count, then ascending id, and use each subgroup's count as
+`n`. The median averages the middle two values for even samples, and p90 uses nearest
+rank (the `ceil(0.9 × n)`th value, counting from one). Legacy records are still counted
+as calls, but missing timing and trim fields are excluded from those samples. A legacy
+blocked call with no hold ids contributes to the total, not the per-hold counts.
+Statistics with no observations are `null` in JSON and `—` in text.
 
 The usage log alone cannot show compliance, because it has no denominator: it counts
 sessions that briefed, not sessions that started. Compare it with the harness's own
