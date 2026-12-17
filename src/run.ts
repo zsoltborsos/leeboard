@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { briefCommand } from './commands/brief.js';
 import { bosunCommand } from './commands/bosun.js';
 import { checkCommand } from './commands/check.js';
 import { deltaCommand } from './commands/delta.js';
 import { purgeCommand, PURGE_CLOSED_DESCRIPTION } from './commands/purge.js';
 import { listCommand, type ReadCtx, searchCommand, showCommand } from './commands/read.js';
-import { reviewCommand } from './commands/review.js';
 import { usageCommand } from './commands/usage.js';
 import type { Ctx } from './context.js';
 import { EXIT, LeeboardError, usageError } from './errors.js';
@@ -39,6 +37,9 @@ const USAGE = `Usage: lb <command> [options]
   lb bosun --review --runner <pi|claude|codex> --model <id> [--thinking <level>]
        --decisions-to <target> [--timeout <minutes>] [--json]
                                           nightly owner review
+  lb bosun --apply-replies --runner <pi|claude|codex> --model <id> [--thinking <level>]
+       [--timeout <minutes>] [--json]
+                                          apply new replies to the owner decisions request
   lb add <rule|reference|grant|hold|handoff|request> --title <t> [--body <text>|-] [--scope <s>]
   lb hold --title <t> --release <text> [--blocks a,b] [--until <date>]
   lb grant --title <t> --holder <who>
@@ -83,6 +84,7 @@ const OPTIONS = {
   quick: { type: 'boolean' },
   full: { type: 'boolean' },
   review: { type: 'boolean' },
+  'apply-replies': { type: 'boolean' },
   'decisions-to': { type: 'string' },
   'if-changed': { type: 'boolean' },
   'dry-run': { type: 'boolean' },
@@ -149,7 +151,7 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   guard: [],
   hooks: [],
   usage: ['since'],
-  bosun: ['quick', 'full', 'review', 'decisions-to', 'dry-run', 'runner', 'model', 'thinking', 'memory-root', 'timeout', 'if-changed'],
+  bosun: ['quick', 'full', 'review', 'apply-replies', 'decisions-to', 'dry-run', 'runner', 'model', 'thinking', 'memory-root', 'timeout', 'if-changed'],
   project: ['path', 'remote'],
 };
 
@@ -244,11 +246,11 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
       });
 
     case 'brief':
-      return briefCommand(ctx(), { json: values.json }, startedAt);
+      return (await import('./commands/brief.js')).briefCommand(ctx(), { json: values.json }, startedAt);
     case 'delta':
       return deltaCommand(ctx(), { json: values.json });
     case 'review':
-      return reviewCommand(ctx(), { markSeen: values['mark-seen'], json: values.json });
+      return (await import('./commands/review.js')).reviewCommand(ctx(), { markSeen: values['mark-seen'], json: values.json });
     case 'check':
       return checkCommand(ctx(), { tag: values.blocks ?? '', json: values.json }, startedAt);
     case 'guard': {
@@ -272,6 +274,7 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
       return bosunCommand({ home, ctx, env, cwd }, {
         full: values.full,
         review: values.review,
+        applyReplies: values['apply-replies'],
         decisionsTo: values['decisions-to'],
         quick: values.quick,
         dryRun: values['dry-run'],

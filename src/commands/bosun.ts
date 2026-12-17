@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
+import { readPendingOwnerReplies } from '../bosun/owner-decisions.js';
 import { expireLapsed } from '../change.js';
 import type { Ctx } from '../context.js';
 import { entryIdsIn, isActive, staleHoldDays, summarize, type Summary } from '../entry.js';
@@ -28,12 +29,28 @@ export interface BosunReport {
 interface BosunFlags extends FullFlags {
   full?: boolean;
   review?: boolean;
+  applyReplies?: boolean;
   decisionsTo?: string;
   quick?: boolean;
   dryRun?: boolean;
 }
 
+export function noNewReply(json?: boolean): RunResult {
+  return ok(json ? jsonLine({ skipped: true, reason: 'no new reply' }) : 'no new reply\n');
+}
+
 export async function bosunCommand(context: FullContext, flags: BosunFlags): Promise<RunResult> {
+  if (flags.applyReplies) {
+    if (flags.review || flags.full || flags.quick || flags.dryRun || flags.memoryRoot !== undefined
+        || flags.ifChanged || flags.decisionsTo !== undefined) {
+      throw usageError('bosun --apply-replies does not combine with --review, --full, --quick, --dry-run, --memory-root, --if-changed or --decisions-to');
+    }
+    const home = resolve(context.cwd, context.home);
+    const pending = readPendingOwnerReplies(home, new Date());
+    if (!pending) return noNewReply(flags.json);
+    const { bosunApplyCommand } = await import('./bosun-apply.js');
+    return bosunApplyCommand({ ...context, home }, flags, pending);
+  }
   if (flags.review) {
     if (flags.full || flags.quick || flags.dryRun || flags.memoryRoot !== undefined || flags.ifChanged) {
       throw usageError('bosun --review does not combine with --full, --quick, --dry-run, --memory-root or --if-changed');

@@ -130,12 +130,12 @@ function checkThinking(runner: Runner, thinking: string | undefined): void {
  * Check runner, model and thinking before anything is written. Returns the runner
  * and trimmed model.
  */
-export function validateRunnerOptions(runner: string, model: string, thinking?: string, mode: 'full' | 'review' = 'full'): { runner: Runner; model: string } {
+export function validateRunnerOptions(runner: string, model: string, thinking?: string, mode: 'full' | 'review' | 'apply-replies' = 'full'): { runner: Runner; model: string } {
   if (!(RUNNERS as readonly string[]).includes(runner)) {
     throw new LeeboardError(`bosun --${mode} needs --runner ${RUNNERS.join(' or ')}`, EXIT.USAGE);
   }
   const trimmed = model.trim();
-  if (trimmed === '') throw new LeeboardError(mode === 'full' ? NEEDS_MODEL : 'bosun --review needs --model <id>', EXIT.USAGE);
+  if (trimmed === '') throw new LeeboardError(mode === 'full' ? NEEDS_MODEL : `bosun --${mode} needs --model <id>`, EXIT.USAGE);
   checkThinking(runner as Runner, thinking);
   return { runner: runner as Runner, model: trimmed };
 }

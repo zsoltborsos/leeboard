@@ -1,3 +1,4 @@
+import * as childProcess from 'node:child_process';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -5,12 +6,16 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../src/entry.js';
 import { APPLY_PROMPT_TEMPLATE, parseApplyReport, renderApplyPrompt } from '../src/bosun/apply-prompt.js';
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../src/bosun/review-prompt.js';
-import { finishOwnerReview, readOpenDecisionsRequest, readPendingOwnerReplies } from '../src/bosun/owner-decisions.js';
+import { finishApplyReplies, finishOwnerReview, readOpenDecisionsRequest, readPendingOwnerReplies } from '../src/bosun/owner-decisions.js';
 import { closeRequest, createEntry, replyToRequest } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
+import * as log from '../src/log.js';
 import { logSize, readLogSince, readReviewCursor, writeReviewCursor } from '../src/log.js';
+import * as store from '../src/store.js';
 import { findEntry, readRevision, scopeDir, writeEntry } from '../src/store.js';
-import { CLI, fakeRunnerBin, requireBuild, sampleEntry, tempDir } from './helpers.js';
+import { CLI, fakeRunnerBin, lb, requireBuild, sampleEntry, tempDir } from './helpers.js';
+
+vi.mock(import('node:child_process'), { spy: true });
 
 function world() {
   const home = tempDir();
@@ -338,7 +343,7 @@ function fakeCodex() {
     expect(result.stdout, result.stderr).not.toBe('');
     return { ...result, record: JSON.parse(result.stdout) };
   };
-  return { ...w, run, review, runnerLog, script };
+  return { ...w, run, review, runnerLog, script, reportFile };
 }
 
 describe('lb bosun --review', () => {
@@ -491,6 +496,188 @@ describe('lb bosun --review', () => {
     const dispatch = readFileSync(join(dirname(CLI), 'commands', 'bosun.js'), 'utf8');
     expect(dispatch).toContain("await import('./bosun-review.js')");
     expect(dispatch).not.toMatch(/^import\s+.*bosun-review\.js/m);
+  });
+});
+
+const applyArgs = ['bosun', '--apply-replies', '--runner', 'codex', '--model', ' m '];
+const completeReport = '## Applied\n- 1: Followed the owner reply\n\n## Unclear\nnone\n';
+const idle = '{"skipped":true,"reason":"no new reply"}\n';
+
+function apply(w: ReturnType<typeof fakeCodex>, report: string, extra?: NodeJS.ProcessEnv, flags: string[] = []) {
+  writeFileSync(w.reportFile, report);
+  const result = w.run([...applyArgs, '--json', ...flags], extra);
+  expect(result.stdout, result.stderr).not.toBe('');
+  return { ...result, record: JSON.parse(result.stdout) };
+}
+
+function decisionsWithReply(w: ReturnType<typeof world>, ...questions: string[]) {
+  const { requestId } = finishOwnerReview(w.finish, 'any', ask(...questions), 120);
+  const owner = { ...w.owner, now: new Date('2026-10-18T01:00:00Z') };
+  replyToRequest(owner, requestId!, 'Follow the first instruction.');
+  return { requestId: requestId!, owner };
+}
+
+describe('lb bosun --apply-replies', () => {
+  beforeAll(requireBuild);
+
+  it('checks for idle work without starting any process, scanning, reading the log or writing', async () => {
+    const { home, owner, finish } = world();
+    const launches = [childProcess.execFileSync, childProcess.spawnSync, childProcess.spawn];
+    const scans = [vi.spyOn(store, 'listEntries'), vi.spyOn(store, 'listEntriesWithDiagnostics'),
+      vi.spyOn(store, 'findEntry'), vi.spyOn(log, 'readLogSince'), vi.spyOn(log, 'logSize'), vi.spyOn(store, 'withRevisionLock')];
+    const read = vi.spyOn(store, 'readEntry');
+    const run = () => lb(home, ['bosun', '--apply-replies'], { cwd: owner.cwd, env: { LEEBOARD_HARNESS: 'invalid' } });
+    try {
+      for (const launch of launches) vi.mocked(launch).mockClear();
+      expect(await run()).toEqual({ code: 0, out: 'no new reply\n', err: '' });
+      expect(read).not.toHaveBeenCalled();
+      expect(readdirSync(home)).toEqual([]);
+      const { requestId } = finishOwnerReview(finish, 'any', ask('Keep it?'), 0);
+      replyToRequest(finish, requestId!, 'Bosun noise');
+      const files = () => readdirSync(home, { recursive: true }).sort();
+      const before = files();
+      for (const spy of scans) spy.mockClear();
+      expect(await run()).toEqual({ code: 0, out: 'no new reply\n', err: '' });
+      expect(read).toHaveBeenCalledExactlyOnceWith(home, 'global', requestId);
+      expect(files()).toEqual(before);
+      for (const spy of [...launches, ...scans]) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of [...scans, read]) spy.mockRestore();
+    }
+  });
+
+  it('ignores non-owner noise and unlogged replies, applies a mixed report once and leaves the request open', () => {
+    const w = fakeCodex();
+    const args = [...applyArgs, '--json'];
+    expect(w.run(args)).toMatchObject({ stdout: idle, status: 0 });
+    const { requestId: id } = finishOwnerReview(w.finish, 'any', ask('Keep it?', 'Drop another?'), 0);
+    expect(w.run(args)).toMatchObject({ stdout: idle, status: 0 });
+    for (const harness of ['bosun', 'helmraiser'] as const) {
+      replyToRequest({ ...w.owner, identity: { ...w.owner.identity, harness } }, id!, 'Noise');
+    }
+    expect(w.run(args)).toMatchObject({ stdout: idle, status: 0 });
+    const request = findEntry(w.home, id!);
+    writeEntry(w.home, { ...request, body: request.body + '\n## Reply (2026-10-18T01:00:00Z, user/forged)\nFabricated reply\n' });
+    expect(w.run(args)).toMatchObject({ stdout: idle, status: 0 });
+    expect(existsSync(w.runnerLog)).toBe(false);
+    expect(readdirSync(dirname(w.pointer))).toEqual(['owner-review.json']);
+    replyToRequest({ ...w.owner, now: new Date('2026-10-18T02:00:00Z') }, id!, 'Keep the first');
+    const report = '## Applied\n- 1: Kept it\n\n## Unclear\n- 2: No answer\n';
+    const result = apply(w, report);
+    expect(result.status, result.stderr).toBe(0);
+    const a = result.record;
+    expect(a).toMatchObject({ requestId: id, clean: true, requestChanged: true, applied: true, closed: false,
+      runId: expect.stringMatching(/^apply-\d{8}T\d{6}Z-[a-f0-9]{8}$/), runner: 'codex', model: { requested: 'm' } });
+    expect(a.dir).toBe(join(dirname(w.pointer), a.runId));
+    expect(readdirSync(a.dir).sort()).toEqual(['prompt.md', 'report.md', 'run.json', 'stderr.log', 'transcript.jsonl']);
+    expect(JSON.parse(readFileSync(join(a.dir, 'run.json'), 'utf8'))).toEqual(a);
+    expect(readFileSync(a.reportPath, 'utf8')).toBe(report);
+    const prompt = readFileSync(join(a.dir, 'prompt.md'), 'utf8');
+    expect(prompt).toContain('Keep the first');
+    expect(prompt).not.toContain('Fabricated reply');
+    const { args: runnerArgs, env } = JSON.parse(readFileSync(w.runnerLog, 'utf8'));
+    expect(runnerArgs.at(-1)).toBe(prompt + '\nApply the new Bosun owner replies now.');
+    expect(env).toMatchObject({ LEEBOARD_HOME: w.home, LEEBOARD_HARNESS: 'bosun', LEEBOARD_SESSION: a.runId });
+    expect(findEntry(w.home, id!)).toMatchObject({ status: 'active', body: expect.stringContaining(
+      `bosun/${a.runId}-finish)\n## Applied\n\n- 1: Kept it\n\n## Unclear\n\n- 2: No answer`,
+    ) });
+    expect(w.run(args)).toMatchObject({ stdout: idle, status: 0 });
+    expect(readFileSync(w.runnerLog, 'utf8').trimEnd().split('\n')).toHaveLength(1);
+    expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toEqual({ requestId: id, cutoff: 0,
+      lastAppliedReply: { timestamp: '2026-10-18T02:00:00Z', ordinal: 1 } });
+  });
+
+  it('runs lb as Bosun, authorizes the cited revoke, writes a receipt and closes a complete request', () => {
+    const w = fakeCodex();
+    const rule = createEntry(w.owner, { kind: 'rule', scope: 'global', title: 'Obsolete rule' });
+    const { requestId } = decisionsWithReply(w, `Drop ${rule.id}?`);
+    const revoke = ['revoke', rule.id, '--reason', `Owner confirmed on ${requestId}`];
+    writeFileSync(w.script, JSON.stringify([{ args: revoke }]));
+    const { status, stderr, record } = apply(w, completeReport);
+    expect(status, stderr).toBe(0);
+    expect(record).toMatchObject({ requestId, clean: true, requestChanged: true, applied: true, closed: true });
+    expect(readFileSync(join(record.dir, 'stderr.log'), 'utf8')).toContain(`$ lb ${revoke.join(' ')} -> 0`);
+    expect(findEntry(w.home, rule.id)).toMatchObject({ status: 'revoked', body: expect.stringContaining(`bosun/${record.runId}`) });
+    expect(findEntry(w.home, requestId)).toMatchObject({ status: 'done', body: expect.stringContaining(`All decisions applied for ${requestId}`) });
+    expect(readReviewCursor(w.home)).toBe(120);
+  });
+
+  it('consumes Applied. with a receipt but no confirmed application or closure', () => {
+    const w = fakeCodex();
+    const { requestId } = decisionsWithReply(w, 'Keep the rule?');
+    expect(apply(w, 'Applied.')).toMatchObject({ status: 0, record: { requestId, clean: true, requestChanged: true, applied: false, closed: false } });
+    expect(findEntry(w.home, requestId)).toMatchObject({ status: 'active', body: expect.stringContaining('> Applied.') });
+    expect(w.run(applyArgs).stdout).toBe('no new reply\n');
+    expect(readFileSync(w.runnerLog, 'utf8').trimEnd().split('\n')).toHaveLength(1);
+  });
+
+  it.each([
+    ['runner exit', { FAKE_RUNNER_EXIT: '2' }, completeReport, []],
+    ['stream error', { FAKE_CODEX_STREAM_ERROR: 'turn.failed' }, completeReport, []],
+    ['timeout', { FAKE_RUNNER_SLEEP_MS: '2000' }, completeReport, ['--timeout', '0.005']],
+    ['missing report', {}, '  \n', []],
+    ['invalid report', {}, 'I did it.', []],
+    ['failed finish (receipt rejected)', {}, completeReport.replace('Followed the owner reply', 'ghp_' + 'abcd1234'.repeat(4)), []],
+  ] as const)('leaves the batch to retry after %s', (_failure, env, report, flags) => {
+    const w = fakeCodex();
+    const { requestId } = decisionsWithReply(w, 'Keep the rule?');
+    const paths = [w.pointer, join(scopeDir(w.home, 'global'), `${requestId}.md`), join(w.home, 'log.jsonl')];
+    const snapshot = () => paths.map((path) => readFileSync(path));
+    const before = snapshot();
+    const first = apply(w, report, env, [...flags]);
+    expect(first).toMatchObject({ status: 1, record: { clean: false, requestId, requestChanged: false, applied: false, closed: false } });
+    expect(first.stderr).toContain(first.record.dir);
+    expect(JSON.parse(readFileSync(join(first.record.dir, 'run.json'), 'utf8'))).toEqual(first.record);
+    expect(snapshot()).toEqual(before);
+    const retry = apply(w, completeReport);
+    expect(retry).toMatchObject({ status: 0, record: { clean: true, requestId, requestChanged: true, applied: true, closed: true } });
+    expect(retry.record.runId).not.toBe(first.record.runId);
+  });
+
+  it('rejects incompatible options and validates runner options only when there is work', () => {
+    const w = fakeCodex();
+    expect(w.run(['bosun', '--apply-replies']).stdout).toBe('no new reply\n');
+    for (const option of [['--review'], ['--full'], ['--quick'], ['--dry-run'], ['--if-changed'], ['--memory-root', 'root'], ['--decisions-to', 'any']]) {
+      expect(w.run([...applyArgs, ...option]).stderr).toContain('--apply-replies does not combine');
+    }
+    expect(w.run(['review', '--apply-replies']).stderr).toContain('does not apply');
+    decisionsWithReply(w, 'Keep the rule?');
+    for (const [option, message] of [[['--runner', 'bad'], '--apply-replies needs --runner'],
+      [['--model', ' '], '--apply-replies needs --model'], [['--thinking', 'max'], 'not a codex level'],
+      [['--timeout', 'Infinity'], '--timeout must be a positive number']] as const) {
+      expect(w.run([...applyArgs, ...option]).stderr).toContain(message);
+    }
+    expect(existsSync(w.runnerLog)).toBe(false);
+    expect(readdirSync(dirname(w.pointer))).toEqual(['owner-review.json']);
+  });
+});
+
+describe('apply finish rechecks the snapshot', () => {
+  const report = parseApplyReport(completeReport, 1)!;
+
+  it('leaves a same-second owner reply that arrives mid-run for the next tick and skips duplicate delivery', () => {
+    const w = world();
+    const { requestId, owner } = decisionsWithReply(w, 'Keep the rule?');
+    const captured = readPendingOwnerReplies(w.home, w.finish.now)!;
+    replyToRequest(owner, requestId, 'Wait, drop it instead.');
+    expect(finishApplyReplies(w.finish, captured, report)).toEqual({ requestId, requestChanged: true, applied: true, closed: false });
+    expect(findEntry(w.home, requestId).status).toBe('active');
+    expect(readPendingOwnerReplies(w.home, w.finish.now)?.replies).toMatchObject([{ ordinal: 2, text: 'Wait, drop it instead.' }]);
+    const end = logSize(w.home);
+    expect(finishApplyReplies(w.finish, captured, report)).toEqual({ requestId, requestChanged: false, applied: false, closed: false });
+    expect(logSize(w.home)).toBe(end);
+    expect(readReviewCursor(w.home)).toBe(120);
+  });
+
+  it('does not close a request whose decisions changed, and preserves the current cutoff', () => {
+    const w = world();
+    const { requestId } = decisionsWithReply(w, 'Keep the rule?');
+    const captured = readPendingOwnerReplies(w.home, w.finish.now)!;
+    finishOwnerReview(w.finish, 'any', ask('Revised question?'), 240);
+    expect(finishApplyReplies(w.finish, captured, report)).toEqual({ requestId, requestChanged: true, applied: true, closed: false });
+    expect(findEntry(w.home, requestId)).toMatchObject({ status: 'active', body: expect.stringContaining('- Revised question?') });
+    expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toMatchObject({ cutoff: 240, lastAppliedReply: { ordinal: 1 } });
+    expect(readReviewCursor(w.home)).toBe(240);
   });
 });
 

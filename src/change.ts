@@ -20,6 +20,8 @@ export interface StoreChange {
   save(entry: Entry, event: LogEvent, options?: { previousScope?: string; revision?: LogLine['revision'] }): void;
   /** Revise and archive an active entry without reacquiring the lock. */
   revise(idPrefix: string, input: RevisionInput): Entry;
+  /** Reply to an active request without reacquiring the lock. */
+  replyRequest(idPrefix: string, text: string): Entry;
   /** Close an active request without reacquiring the lock. */
   closeRequest(idPrefix: string, note?: string): Entry;
   /** Delete the entry file and its revision history, then log `purged`. */
@@ -50,6 +52,10 @@ export function changeStore<T>(
       revise(idPrefix, input) {
         validateRevision(input);
         return reviseLocked(ctx, store, idPrefix, input);
+      },
+      replyRequest(idPrefix, text) {
+        validateReply(text);
+        return transitionLocked(ctx, store, idPrefix, 'reply', text);
       },
       closeRequest(idPrefix, note) {
         assertNoCredentials({ note });
@@ -336,10 +342,14 @@ export function closeRequest(ctx: Ctx, idPrefix: string, note?: string): Entry {
   return transition(ctx, idPrefix, 'close', note);
 }
 
-/** Append a reply section to an active request; it stays active. */
-export function replyToRequest(ctx: Ctx, idPrefix: string, text: string): Entry {
+function validateReply(text: string): void {
   requireText('--body', text);
   assertNoCredentials({ reply: text });
+}
+
+/** Append a reply section to an active request; it stays active. */
+export function replyToRequest(ctx: Ctx, idPrefix: string, text: string): Entry {
+  validateReply(text);
   return transition(ctx, idPrefix, 'reply', text);
 }
 

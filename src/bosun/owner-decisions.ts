@@ -6,6 +6,7 @@ import { type Entry, isActive } from '../entry.js';
 import { isOwnerReviewFinishSession, readReviewCursor, writeReviewCursor } from '../log.js';
 import { showsOwnerReview } from '../policy.js';
 import { listEntries, readEntry, writeFileAtomic } from '../store.js';
+import type { ApplyReport } from './apply-prompt.js';
 import { FULL_REQUEST_ID, parseRequestReplies, REPLY_TIMESTAMP, type RequestReply } from './owner-replies.js';
 import type { Decisions } from './review-prompt.js';
 
@@ -143,5 +144,35 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
     writePointer(home, { requestId: pointedId, cutoff, lastAppliedReply: pointedId === last.requestId ? last.lastAppliedReply : undefined });
     if (readReviewCursor(home) <= cutoff) writeReviewCursor(home, cutoff);
     return { requestId, requestChanged };
+  });
+}
+
+export interface ApplyDelivery {
+  requestId: string;
+  requestChanged: boolean;
+  closed: boolean;
+  applied: boolean;
+}
+
+export function finishApplyReplies(actor: Ctx, processed: PendingOwnerReplies, report: ApplyReport): ApplyDelivery {
+  const { home, now } = actor;
+  const requestId = processed.request.id;
+  const skipped = { requestId, requestChanged: false, applied: false, closed: false };
+  return changeStore(actor, (store) => {
+    const pointer = readPointer(home);
+    if (pointer.requestId !== requestId || processed.replies.length === 0) return skipped;
+    const current = pendingForPointer(home, now, pointer);
+    if (!current || !processed.replies.every((reply) => current.replies.some((candidate) =>
+      candidate.timestamp === reply.timestamp && candidate.ordinal === reply.ordinal && candidate.harness === reply.harness
+      && candidate.session === reply.session && candidate.text === reply.text))) return skipped;
+
+    const { timestamp, ordinal } = processed.replies.reduce((latest, reply) => isNewer(reply, latest) ? reply : latest);
+    const lastAppliedReply = { timestamp, ordinal };
+    const close = report.allApplied && current.decisions === processed.decisions
+      && !current.replies.some((reply) => isNewer(reply, lastAppliedReply));
+    store.replyRequest(requestId, `## Applied\n\n${report.appliedText}\n\n## Unclear\n\n${report.unclearText}`);
+    if (close) store.closeRequest(requestId, `All decisions applied for ${requestId}`);
+    writePointer(home, { ...pointer, lastAppliedReply });
+    return { requestId, requestChanged: true, applied: report.applied, closed: close };
   });
 }
