@@ -27,13 +27,14 @@ export interface CheckUsageLine {
   cwd: string;
   tag: string;
   blocked: boolean;
+  guard?: boolean;
 }
 
 export type UsageLine = BriefUsageLine | CheckUsageLine;
 
 export type UsageDetails =
   | { command: 'brief'; entries: number; chars: number }
-  | { command: 'check'; tag: string; blocked: boolean };
+  | { command: 'check'; tag: string; blocked: boolean; guard?: boolean };
 
 /**
  * Append one best-effort usage record. Any failure, including credential-like text, is
@@ -59,7 +60,7 @@ export function appendUsage(ctx: Ctx, project: string | null, details: UsageDeta
     let record: UsageLine =
       details.command === 'brief'
         ? { ...base, command: 'brief', entries: details.entries, chars: details.chars }
-        : { ...base, command: 'check', tag: details.tag, blocked: details.blocked };
+        : { ...base, command: 'check', tag: details.tag, blocked: details.blocked, guard: details.guard };
 
     // Only `cwd` is allowed to shrink, and only the JSON payload, never the caller's value.
     let text = JSON.stringify(record) + '\n';
@@ -99,7 +100,10 @@ function parseUsageLine(raw: string): UsageLine | null {
   }
   if (obj.command === 'check') {
     if (typeof obj.tag !== 'string' || typeof obj.blocked !== 'boolean') return null;
-    return { ...common, command: 'check', tag: obj.tag, blocked: obj.blocked };
+    return {
+      ...common, command: 'check', tag: obj.tag, blocked: obj.blocked,
+      ...(typeof obj.guard === 'boolean' ? { guard: obj.guard } : {}),
+    };
   }
   return null;
 }

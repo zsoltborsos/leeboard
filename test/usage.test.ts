@@ -83,6 +83,18 @@ describe('usage writer', () => {
     expect(records[1]).toMatchObject({ command: 'check', tag: 'merge', blocked: false });
   });
 
+  it('round-trips ordinary and guarded checks without adding a marker to ordinary checks', () => {
+    const home = tempDir();
+    const ctx = ctxFor(home, '/work/x');
+    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: false });
+    appendUsage(ctx, 'P', { command: 'check', tag: 'push', blocked: true, guard: true });
+    const records = rawLines(home);
+    expect(records).toHaveLength(2);
+    expect(records[0]).not.toHaveProperty('guard');
+    expect(records[1]).toMatchObject({ command: 'check', tag: 'push', blocked: true, guard: true });
+    expect(readUsage(home)).toEqual(records);
+  });
+
   it('creates state/ lazily', () => {
     const home = tempDir();
     expect(existsSync(join(home, 'state'))).toBe(false);
