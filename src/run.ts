@@ -24,6 +24,10 @@ const USAGE = `Usage: lb <command> [options]
   lb delta [--cwd <dir>]                  changes since this session last looked
   lb review [--mark-seen] [--json]        owner digest; --mark-seen marks it seen
   lb check --blocks <tag> [--cwd <dir>]   exit 3 if an active hold blocks the tag
+  lb guard <tag> [--cwd <dir>] -- <command> [args…]
+                                          exit 3 if blocked, 127 if launch fails; otherwise relay child status
+  lb hooks install|remove [--cwd <dir>]
+                                          manage Leeboard's Git pre-push hook
   lb usage [--since <ISO date>] [--json]  observed brief/check usage
   lb bosun [--quick] [--dry-run] [--json]
                                           deterministic store maintenance

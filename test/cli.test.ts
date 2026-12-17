@@ -191,6 +191,8 @@ describe('exit codes and errors', () => {
     expect(result.out).toContain('[--session <id>]');
     expect(result.out).toContain('[--harness <name>]');
     expect(result.out).toContain('6 not permitted');
+    expect(result.out).toContain('lb guard <tag> [--cwd <dir>] -- <command> [args…]');
+    expect(result.out).toContain('lb hooks install|remove [--cwd <dir>]');
     expect(result.out).toContain('lb usage');
     expect(result.out).toContain('--since');
     expect(result.out).toContain('lb bosun [--quick] [--dry-run] [--json]');
@@ -921,6 +923,8 @@ describe('the built CLI (spawned)', () => {
     [['bosun', '--quick'], []],
     [['init'], ['write.js']],
     [['project', 'list'], ['project.js']],
+    [['guard', 'push', '--', process.execPath, '-e', ''], ['guard.js']],
+    [['hooks', 'install'], ['hooks.js']],
   ])('loads new command modules only on their routes: %j', (args, expectedModules) => {
     const script = `
       import { registerHooks } from 'node:module';
@@ -935,7 +939,7 @@ describe('the built CLI (spawned)', () => {
       console.log(JSON.stringify({ result, loaded }));
     `;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, CLI, ...args], {
-      cwd: tempDir('lb-cwd-'),
+      cwd: args[0] === 'hooks' ? makeRepo() : tempDir('lb-cwd-'),
       env: { ...process.env, LEEBOARD_HOME: tempDir('lb-home-') },
       encoding: 'utf8',
     });
@@ -947,7 +951,7 @@ describe('the built CLI (spawned)', () => {
     expect(loaded.some((url) => url.endsWith('/run.js'))).toBe(true);
     expect(loaded.filter((url) => /\/(?:commands\/bosun-full|bosun\/runner)\.js$/.test(url))).toEqual([]);
     const commandModules = loaded
-      .filter((url) => /\/commands\/(?:project|write)\.js$/.test(url))
+      .filter((url) => /\/commands\/(?:project|write|guard|hooks)\.js$/.test(url))
       .map((url) => url.split('/').at(-1))
       .sort();
     expect(commandModules).toEqual(expectedModules);
