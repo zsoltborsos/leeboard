@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { listCommand, renderList, searchCommand, showCommand, showEntry, type ReadSummary, type ShowData } from '../src/commands/read.js';
 import type { RunResult } from '../src/result.js';
 import { parseEntry, serializeEntry } from '../src/entry.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
+import { addProject } from '../src/projects.js';
 import { scopeDir, writeEntry } from '../src/store.js';
-import { lb, sampleEntry, tempDir } from './helpers.js';
+import { readUsage } from '../src/usage.js';
+import { lb, makeRepo, sampleEntry, tempDir } from './helpers.js';
 
 function context(home: string, now = new Date('2026-10-17T12:00:00Z')) {
   return { home, now };
@@ -46,6 +48,10 @@ function store() {
   return home;
 }
 
+function usagePath(home: string): string {
+  return join(home, 'state', 'usage.jsonl');
+}
+
 describe('show', () => {
   it('returns the entry, found by prefix, and its file text', () => {
     const home = store();
@@ -57,14 +63,16 @@ describe('show', () => {
   it.each([
     ['LEEBOARD_HARNESS', 'Helmraiser'],
     ['LEEBOARD_SESSION', 'x'.repeat(129)],
-  ])('does not resolve caller identity for reads with environment %s', async (key, value) => {
+  ])('keeps reads independent of malformed caller identity in %s', async (key, value) => {
     const home = store();
     const env = { [key]: value };
     for (const args of [['show', 'rule-pipe'], ['list'], ['search', 'pipefail']]) {
       for (const flags of [[], ['--json']]) {
         const expected = await lb(home, [...args, ...flags]);
         expect(expected.code).toBe(0);
+        const before = readFileSync(usagePath(home));
         expect(await lb(home, [...args, ...flags], { env })).toEqual(expected);
+        expect(readFileSync(usagePath(home))).toEqual(before);
       }
     }
   });
@@ -271,6 +279,86 @@ describe('search', () => {
 
   it('needs something to search for', () => {
     expect(failure(() => searchJson(context(store()), '  ', {})).exitCode).toBe(EXIT.USAGE);
+  });
+});
+
+describe('lookup usage', () => {
+  it('records successful lookups with caller context, full show ids and only search hit counts', async () => {
+    const home = store();
+    const repo = makeRepo();
+    addProject(home, { name: 'caller', paths: [repo] });
+    const old = sampleEntry({ id: 'rule-obsolete-0005', status: 'superseded', scope: 'project:alpha' });
+    writeEntry(home, old);
+    const secret = `sk-${'a1b2c3d4e5'.repeat(3)}`;
+    const lookup = (...args: string[]) => lb(home, [...args, '--cwd', repo, '--harness', 'pi', '--session', 'caller-1']);
+    expect(JSON.parse((await lookup('show', '0002', '--json')).out).id).toBe('hold-tunnel-0002');
+    expect(await lookup('show', 'rule-obsolete')).toEqual({
+      code: 0, err: '', out: serializeEntry(old) + 'Superseded by: none found\n',
+    });
+    expect(await lookup('search', 'pipefail')).toEqual({
+      code: 0, err: '', out: '- [rule-pipefail-0001] active global: Set pipefail before committing\n',
+    });
+    expect(await lookup('search', secret, '--json')).toEqual({ code: 0, err: '', out: '[]\n' });
+    const all = await lookup('search', 'hold', '--all', '--json');
+    expect(JSON.parse(all.out).map(({ id }: ReadSummary) => id)).toEqual(['hold-old-0003']);
+
+    const raw = readFileSync(usagePath(home), 'utf8');
+    const records = raw.trimEnd().split('\n').map((line) => JSON.parse(line));
+    const base = { ts: expect.any(String), ms: expect.any(Number), harness: 'pi', session: 'caller-1', project: 'caller', cwd: repo };
+    expect(records).toEqual([
+      { ...base, command: 'show', id: 'hold-tunnel-0002', kind: 'hold' },
+      { ...base, command: 'show', id: old.id, kind: old.kind },
+      { ...base, command: 'search', hits: 1 },
+      { ...base, command: 'search', hits: 0 },
+      { ...base, command: 'search', hits: 1 },
+    ]);
+    expect(raw).not.toContain(secret);
+    for (const { ms } of records) {
+      expect(Number.isInteger(ms)).toBe(true);
+      expect(ms).toBeGreaterThanOrEqual(0);
+    }
+    expect(readUsage(home)).toEqual(records);
+  });
+
+  it('does not record failed lookups, direct reads, or a credential-like resolved id', async () => {
+    const home = store();
+    const secret = sampleEntry({ id: `rule-sk-${'a1b2c3d4e5'.repeat(3)}-0006` });
+    writeEntry(home, secret);
+    expect(await lb(home, ['show', '0006'])).toEqual({ code: 0, out: serializeEntry(secret), err: '' });
+    for (const [args, code] of [
+      [['show'], 1], [['show', 'unknown'], 4], [['show', 'hold-'], 4], [['search', ' '], 1],
+    ] as const) expect((await lb(home, [...args])).code).toBe(code);
+    writeFileSync(join(scopeDir(home, 'global'), 'rule-broken-0007.md'), 'broken');
+    expect((await lb(home, ['show', '0007'])).code).not.toBe(0);
+    expect(showCommand(context(home), '0001', {}).code).toBe(0);
+    expect(searchCommand(context(home), 'pipefail', {}).code).toBe(0);
+    expect(existsSync(usagePath(home))).toBe(false);
+  });
+
+  it('keeps lookup results identical when the usage log cannot be written', async () => {
+    const home = store();
+    const calls = [['show', '0001'], ['search', 'pipefail', '--json']];
+    const lookup = () => Promise.all(calls.map((args) => lb(home, args)));
+    const expected = await lookup();
+    expect(expected.map(({ code }) => code)).toEqual([0, 0]);
+    expect(readUsage(home)).toHaveLength(2);
+    rmSync(usagePath(home));
+    mkdirSync(usagePath(home));
+    expect(await lookup()).toEqual(expected);
+  });
+
+  it('skips malformed lookup records and resumes at the next valid line', () => {
+    const home = tempDir();
+    mkdirSync(join(home, 'state'));
+    const base = { ts: '2026-10-17T12:00:00Z', cwd: '/w', project: null, harness: null, session: null, ms: 0 };
+    const show = { ...base, command: 'show', id: 'rule-pipefail-0001', kind: 'rule' };
+    const search = { ...base, command: 'search', hits: 0 };
+    const lines = [
+      show, { ...show, kind: 'unknown' }, { ...show, id: '' }, { ...show, ms: undefined },
+      { ...search, hits: -1 }, { ...search, hits: 1.5 }, { ...search, ms: undefined }, { ...search, ms: -1 }, search,
+    ];
+    writeFileSync(usagePath(home), lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+    expect(readUsage(home)).toEqual([show, search]);
   });
 });
 

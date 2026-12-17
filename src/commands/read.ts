@@ -4,6 +4,7 @@ import { usageError } from '../errors.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 import { findEntry, listEntries, scopeDir } from '../store.js';
 import { createSuccessorResolver, type SuccessorResolution } from '../successor.js';
+import type { LookupUsageDetails } from '../usage.js';
 
 export type ReadCtx = Pick<Ctx, 'home' | 'now'>;
 
@@ -15,12 +16,19 @@ export function showEntry(home: string, idPrefix: string): Entry {
   return findEntry(home, idPrefix);
 }
 
-export function showCommand({ home, now }: ReadCtx, idPrefix: string | undefined, flags: { json?: boolean }): RunResult {
+export function showCommand(
+  { home, now }: ReadCtx, idPrefix: string | undefined, flags: { json?: boolean },
+  record?: (details: LookupUsageDetails) => void,
+): RunResult {
   if (idPrefix === undefined) throw usageError('usage: lb show <id>');
   const entry = showEntry(home, idPrefix);
+  const finish = (result: RunResult) => {
+    record?.({ command: 'show', id: entry.id, kind: entry.kind });
+    return result;
+  };
   const status = displayStatus(entry, now);
   let text = serializeEntry({ ...entry, status } as Entry);
-  if (entry.status !== 'superseded') return ok(flags.json ? jsonLine({ ...entry, status }) : text);
+  if (entry.status !== 'superseded') return finish(ok(flags.json ? jsonLine({ ...entry, status }) : text));
 
   const { successors, current, chainEnd } = createSuccessorResolver(listEntries(home), now)(entry.id);
   const lines = successors.map((next) => `Superseded by: ${next.id} — ${next.title}\n`);
@@ -34,7 +42,7 @@ export function showCommand({ home, now }: ReadCtx, idPrefix: string | undefined
   }
   text += (text.endsWith('\n') ? '' : '\n') + lines.join('');
   const data: ShowData = { ...entry, supersededBy: successors.map((next) => next.id), current: current?.id ?? null, chainEnd };
-  return ok(flags.json ? jsonLine(data) : text);
+  return finish(ok(flags.json ? jsonLine(data) : text));
 }
 
 /**
@@ -74,7 +82,10 @@ export function renderList(items: ReadSummary[]): string {
 }
 
 /** Case-insensitive substring match over title and body, across all scopes; active entries unless `all`. */
-export function searchCommand({ home, now }: ReadCtx, text: string, flags: { all?: boolean; json?: boolean }): RunResult {
+export function searchCommand(
+  { home, now }: ReadCtx, text: string, flags: { all?: boolean; json?: boolean },
+  record?: (details: LookupUsageDetails) => void,
+): RunResult {
   const needle = text.trim().toLowerCase();
   if (needle === '') throw usageError('nothing to search for');
   const items = listEntries(home)
@@ -82,5 +93,7 @@ export function searchCommand({ home, now }: ReadCtx, text: string, flags: { all
     .filter((entry) => entry.title.toLowerCase().includes(needle) || entry.body.toLowerCase().includes(needle))
     .sort(newestFirst)
     .map((entry) => ({ ...summarize(entry), status: displayStatus(entry, now) }));
-  return ok(flags.json ? jsonLine(items) : renderList(items));
+  const result = ok(flags.json ? jsonLine(items) : renderList(items));
+  record?.({ command: 'search', hits: items.length });
+  return result;
 }

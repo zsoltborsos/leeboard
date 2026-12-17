@@ -12,8 +12,10 @@ import { usageCommand } from './commands/usage.js';
 import type { Ctx } from './context.js';
 import { EXIT, LeeboardError, usageError } from './errors.js';
 import { resolveIdentity } from './identity.js';
+import { resolveProject } from './projects.js';
 import { ok, type RunResult } from './result.js';
 import { resolveHome } from './store.js';
+import { appendUsage, type LookupUsageDetails } from './usage.js';
 
 const loadWriteCommands = () => import('./commands/write.js');
 
@@ -186,6 +188,15 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
     cwd: values.cwd ? resolve(values.cwd) : cwd,
     identity: resolveIdentity(values, env),
   });
+  const recordLookup = (details: LookupUsageDetails) => {
+    try {
+      const lookupCtx = ctx();
+      const { project } = resolveProject(home, lookupCtx.cwd);
+      appendUsage(lookupCtx, project, details, startedAt);
+    } catch {
+      // Caller attribution is best-effort and must not change a lookup result.
+    }
+  };
 
   switch (command) {
     case 'init':
@@ -214,11 +225,11 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
       return (await loadWriteCommands()).supersedeCommand(ctx(), args[0], values);
 
     case 'show':
-      return showCommand(readCtx, args[0], values);
+      return showCommand(readCtx, args[0], values, recordLookup);
     case 'list':
       return listCommand(readCtx, values);
     case 'search':
-      return searchCommand(readCtx, args.join(' '), values);
+      return searchCommand(readCtx, args.join(' '), values, recordLookup);
     case 'purge':
       return purgeCommand(ctx, args, {
         closed: values.closed,

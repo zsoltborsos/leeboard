@@ -2,31 +2,29 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ctx } from './context.js';
 import { assertNoCredentials } from './credentials.js';
-import { timestamp } from './entry.js';
+import { KINDS, timestamp, type Kind } from './entry.js';
 
 /** Hard cap on a usage line, including the trailing newline. */
 export const MAX_USAGE_BYTES = 4096;
 
-export interface BriefUsageLine {
+interface UsageBase {
   ts: string;
-  command: 'brief';
   harness: string | null;
   session: string | null;
   project: string | null;
   cwd: string;
+}
+
+export interface BriefUsageLine extends UsageBase {
+  command: 'brief';
   ms?: number;
   entries: number;
   chars: number;
   dropped?: number;
 }
 
-export interface CheckUsageLine {
-  ts: string;
+export interface CheckUsageLine extends UsageBase {
   command: 'check';
-  harness: string | null;
-  session: string | null;
-  project: string | null;
-  cwd: string;
   ms?: number;
   tag: string;
   blocked: boolean;
@@ -34,16 +32,24 @@ export interface CheckUsageLine {
   guard?: boolean;
 }
 
-export type UsageLine = BriefUsageLine | CheckUsageLine;
+export type LookupUsageDetails =
+  | { command: 'show'; id: string; kind: Kind }
+  | { command: 'search'; hits: number };
+
+type ShowUsageLine = UsageBase & { ms: number } & Extract<LookupUsageDetails, { command: 'show' }>;
+type SearchUsageLine = UsageBase & { ms: number } & Extract<LookupUsageDetails, { command: 'search' }>;
+
+export type UsageLine = BriefUsageLine | CheckUsageLine | ShowUsageLine | SearchUsageLine;
 
 export type UsageDetails =
   | { command: 'brief'; entries: number; chars: number; dropped: number }
-  | { command: 'check'; tag: string; blocked: boolean; holds: string[]; guard?: boolean };
+  | { command: 'check'; tag: string; blocked: boolean; holds: string[]; guard?: boolean }
+  | LookupUsageDetails;
 
 /**
  * Append one best-effort usage record. Any failure, including credential-like text, is
- * swallowed: `brief` and `check` are on every session's hot path and their output and
- * exit code must not depend on telemetry. No subprocesses, no network.
+ * swallowed: command output and exit codes must not depend on telemetry.
+ * No subprocesses, no network.
  */
 export function appendUsage(ctx: Ctx, project: string | null, details: UsageDetails, startedAt: number): void {
   try {
@@ -51,7 +57,8 @@ export function appendUsage(ctx: Ctx, project: string | null, details: UsageDeta
       session: ctx.identity.session ?? undefined,
       project: project ?? undefined,
       cwd: ctx.cwd,
-      ...(details.command === 'check' ? { tag: details.tag } : {}),
+      tag: details.command === 'check' ? details.tag : undefined,
+      id: details.command === 'show' ? details.id : undefined,
     });
     if (details.command === 'check' && details.blocked) {
       for (const id of details.holds) assertNoCredentials({ hold: id });
@@ -65,13 +72,24 @@ export function appendUsage(ctx: Ctx, project: string | null, details: UsageDeta
       cwd: ctx.cwd,
       ms: Math.floor(performance.now() - startedAt),
     };
-    let record: UsageLine =
-      details.command === 'brief'
-        ? { ...base, command: 'brief', entries: details.entries, chars: details.chars, dropped: details.dropped }
-        : {
+    let record: UsageLine;
+    switch (details.command) {
+      case 'brief':
+        record = { ...base, command: 'brief', entries: details.entries, chars: details.chars, dropped: details.dropped };
+        break;
+      case 'check':
+        record = {
           ...base, command: 'check', tag: details.tag, blocked: details.blocked, guard: details.guard,
           ...(details.blocked ? { holds: details.holds } : {}),
         };
+        break;
+      case 'show':
+        record = { ...base, command: 'show', id: details.id, kind: details.kind };
+        break;
+      case 'search':
+        record = { ...base, command: 'search', hits: details.hits };
+        break;
+    }
 
     // Only `cwd` is allowed to shrink, and only the JSON payload, never the caller's value.
     let text = JSON.stringify(record) + '\n';
@@ -126,6 +144,15 @@ function parseUsageLine(raw: string): UsageLine | null {
       ...(holds === undefined ? {} : { holds }),
       ...(typeof obj.guard === 'boolean' ? { guard: obj.guard } : {}),
     };
+  }
+  if (obj.ms === undefined) return null;
+  if (obj.command === 'show') {
+    const kind = KINDS.find((kind) => kind === obj.kind);
+    if (kind === undefined || typeof obj.id !== 'string' || obj.id.length === 0) return null;
+    return { ...common, command: 'show', id: obj.id, kind, ms: obj.ms };
+  }
+  if (obj.command === 'search' && isNonNegativeInteger(obj.hits)) {
+    return { ...common, command: 'search', hits: obj.hits, ms: obj.ms };
   }
   return null;
 }
