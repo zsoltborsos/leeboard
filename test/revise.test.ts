@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { reviseEntry, type RevisionInput } from '../src/change.js';
+import { changeStore, reviseEntry, type RevisionInput } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
 import { KINDS, STATUSES } from '../src/entry.js';
 import { LeeboardError } from '../src/errors.js';
@@ -35,6 +35,23 @@ function untouched(ctx: Ctx, entry: ReturnType<typeof sampleEntry>) {
 }
 
 describe('reviseEntry', () => {
+  it('revises and closes a request under one store lock', () => {
+    const { ctx } = world();
+    const entry = sampleEntry({ id: 'request-example-0001', kind: 'request', to: 'any', body: 'Old question\n' });
+    writeEntry(ctx.home, entry);
+    const closed = changeStore(ctx, (store) => {
+      expect(store.revise(entry.id, { body: 'New question' }).id).toBe(entry.id);
+      return store.closeRequest(entry.id, 'Answered');
+    });
+    expect(closed).toMatchObject({ id: entry.id, status: 'done', body: 'New question\n\n## Closed (2026-10-22T12:00:00Z, pi/reviser)\nAnswered\n' });
+    expect(findEntry(ctx.home, entry.id)).toEqual(closed);
+    expect(readRevision(ctx.home, entry.id, 0)!.before.body).toBe(entry.body);
+    expect(readLogSince(ctx.home, 0).lines).toMatchObject([
+      { id: entry.id, event: 'revised', status: 'active', harness: 'pi', session: 'reviser' },
+      { id: entry.id, event: 'status', status: 'done', harness: 'pi', session: 'reviser' },
+    ]);
+  });
+
   it.each(KINDS)('revises active %s fields while preserving identity and attribution', (kind) => {
     const { ctx, entry } = world();
     entry.kind = kind;

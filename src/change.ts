@@ -17,6 +17,10 @@ export interface StoreChange {
   find(idPrefix: string): Entry;
   /** Atomic write, then its log line. */
   save(entry: Entry, event: LogEvent, options?: { previousScope?: string; revision?: LogLine['revision'] }): void;
+  /** Revise and archive an active entry without reacquiring the lock. */
+  revise(idPrefix: string, input: RevisionInput): Entry;
+  /** Close an active request without reacquiring the lock. */
+  closeRequest(idPrefix: string, note?: string): Entry;
   /** Delete the entry file and its revision history, then log `purged`. */
   remove(entry: Entry): void;
 }
@@ -34,18 +38,29 @@ export function changeStore<T>(
 ): T {
   if (ownerAction !== undefined) requirePermission(ctx.identity, { action: ownerAction });
   validate?.();
-  return withRevisionLock(ctx.home, () => change({
-    entries: () => listEntries(ctx.home),
-    find: (idPrefix) => findEntry(ctx.home, idPrefix),
-    save(entry, event, options) {
-      writeEntry(ctx.home, entry, options?.previousScope);
-      logChange(ctx, entry, event, options?.revision);
-    },
-    remove(entry) {
-      deleteEntryFiles(ctx.home, entry);
-      logChange(ctx, entry, 'purged');
-    },
-  }));
+  return withRevisionLock(ctx.home, () => {
+    const store: StoreChange = {
+      entries: () => listEntries(ctx.home),
+      find: (idPrefix) => findEntry(ctx.home, idPrefix),
+      save(entry, event, options) {
+        writeEntry(ctx.home, entry, options?.previousScope);
+        logChange(ctx, entry, event, options?.revision);
+      },
+      revise(idPrefix, input) {
+        validateRevision(input);
+        return reviseLocked(ctx, store, idPrefix, input);
+      },
+      closeRequest(idPrefix, note) {
+        assertNoCredentials({ note });
+        return transitionLocked(ctx, store, idPrefix, 'close', note);
+      },
+      remove(entry) {
+        deleteEntryFiles(ctx.home, entry);
+        logChange(ctx, entry, 'purged');
+      },
+    };
+    return change(store);
+  });
 }
 
 type Action = EntryAction | 'expire';
@@ -231,35 +246,41 @@ export function createEntry(ctx: Ctx, input: NewEntry): Entry {
   return entry;
 }
 
-/** Revise an active entry in place, archiving its previous mutable fields first. */
-export function reviseEntry(ctx: Ctx, idPrefix: string, input: RevisionInput): Entry {
+function validateRevision(input: RevisionInput): void {
   checkFieldCredentials(input);
   if (!Object.values(input).some((value) => value !== undefined)) throw usage('revise needs at least one mutable field');
-  return changeStore(ctx, (store) => {
-    const entry = store.find(idPrefix);
-    requirePermission(ctx.identity, { action: 'revise', entry });
-    requireApplies(entry, 'revise', ctx.now);
-    const candidate: Entry = { ...entry, ...normalizeFields(input) };
-    validateFields(ctx.home, candidate);
-    requireFutureUntil(input.until, ctx.now);
-    const before: RevisionBefore = {
-      title: entry.title, body: entry.body, scope: entry.scope, updated: entry.updated,
-    };
-    for (const key of ['until', 'release', 'holder', 'to'] as const) {
-      if (entry[key] !== undefined) before[key] = entry[key];
-    }
-    if (entry.blocks !== undefined) before.blocks = [...entry.blocks];
-    checkFieldCredentials(before); // Never copy hand-edited secrets into the archive.
-    assertNoCredentials({ updated: before.updated });
-    const fields = (['title', 'body', 'scope'] as const).filter((key) => candidate[key] !== entry[key]);
-    const stamp = timestamp(ctx.now);
-    const offset = appendRevision(ctx.home, entry.id, {
-      ts: stamp, harness: ctx.identity.harness, session: ctx.identity.session, before,
-    });
-    candidate.updated = stamp;
-    store.save(candidate, 'revised', { previousScope: entry.scope, revision: { offset, fields } });
-    return candidate;
+}
+
+function reviseLocked(ctx: Ctx, store: StoreChange, idPrefix: string, input: RevisionInput): Entry {
+  const entry = store.find(idPrefix);
+  requirePermission(ctx.identity, { action: 'revise', entry });
+  requireApplies(entry, 'revise', ctx.now);
+  const candidate: Entry = { ...entry, ...normalizeFields(input) };
+  validateFields(ctx.home, candidate);
+  requireFutureUntil(input.until, ctx.now);
+  const before: RevisionBefore = {
+    title: entry.title, body: entry.body, scope: entry.scope, updated: entry.updated,
+  };
+  for (const key of ['until', 'release', 'holder', 'to'] as const) {
+    if (entry[key] !== undefined) before[key] = entry[key];
+  }
+  if (entry.blocks !== undefined) before.blocks = [...entry.blocks];
+  checkFieldCredentials(before); // Never copy hand-edited secrets into the archive.
+  assertNoCredentials({ updated: before.updated });
+  const fields = (['title', 'body', 'scope'] as const).filter((key) => candidate[key] !== entry[key]);
+  const stamp = timestamp(ctx.now);
+  const offset = appendRevision(ctx.home, entry.id, {
+    ts: stamp, harness: ctx.identity.harness, session: ctx.identity.session, before,
   });
+  candidate.updated = stamp;
+  store.save(candidate, 'revised', { previousScope: entry.scope, revision: { offset, fields } });
+  return candidate;
+}
+
+/** Revise an active entry in place, archiving its previous mutable fields first. */
+export function reviseEntry(ctx: Ctx, idPrefix: string, input: RevisionInput): Entry {
+  validateRevision(input);
+  return changeStore(ctx, (store) => reviseLocked(ctx, store, idPrefix, input));
 }
 
 function defaultScope(ctx: Ctx): string {
@@ -267,16 +288,20 @@ function defaultScope(ctx: Ctx): string {
   return project ? projectScope(project) : 'global';
 }
 
+type Transition = 'release' | 'ack' | 'close' | 'reply' | 'revoke';
+
+function transitionLocked(ctx: Ctx, store: StoreChange, idPrefix: string, action: Transition, text?: string): Entry {
+  const entry = store.find(idPrefix);
+  requirePermission(ctx.identity, { action, entry });
+  requireApplies(entry, action, ctx.now);
+  apply(ctx, entry, action, text);
+  store.save(entry, CHANGES[action].to ? 'status' : 'updated');
+  return entry;
+}
+
 /** Lifecycle lookup through persistence shares the revision gate, including scope moves. */
-function transition(ctx: Ctx, idPrefix: string, action: 'release' | 'ack' | 'close' | 'reply' | 'revoke', text?: string): Entry {
-  return changeStore(ctx, (store) => {
-    const entry = store.find(idPrefix);
-    requirePermission(ctx.identity, { action, entry });
-    requireApplies(entry, action, ctx.now);
-    apply(ctx, entry, action, text);
-    store.save(entry, CHANGES[action].to ? 'status' : 'updated');
-    return entry;
-  });
+function transition(ctx: Ctx, idPrefix: string, action: Transition, text?: string): Entry {
+  return changeStore(ctx, (store) => transitionLocked(ctx, store, idPrefix, action, text));
 }
 
 /** hold -> released; an optional note is appended to the body. */
