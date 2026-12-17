@@ -330,3 +330,81 @@ describe('lb bosun --review', () => {
     expect(dispatch).not.toMatch(/^import\s+.*bosun-review\.js/m);
   });
 });
+
+function daily(overrides: NodeJS.ProcessEnv = {}) {
+  const store = tempDir();
+  const bin = tempDir();
+  const callsFile = join(bin, 'calls.jsonl');
+  for (const program of ['node', 'git', 'notify-send']) {
+    writeFileSync(join(bin, program), `#!${process.execPath}
+const { appendFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+const program = ${JSON.stringify(program)};
+const env = process.env;
+if (program === 'node' && args[0] === '-e') {
+  process.exit(require('node:child_process').spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1);
+}
+appendFileSync(env.CALLS_FILE, JSON.stringify({ program, args, cwd: process.cwd() }) + '\\n');
+if (program === 'git') process.exit(args[0] === 'diff' ? 1 : 0);
+if (program === 'notify-send') process.exit(Number(env.NOTIFY_STATUS ?? 0));
+if (args.includes('--review')) {
+  console.log(env.REVIEW_JSON);
+  process.exit(Number(env.REVIEW_STATUS ?? 0));
+}
+process.exit(Number(env.FIRST_STATUS ?? 0));
+`, { mode: 0o755 });
+  }
+  const script = join(import.meta.dirname, '..', 'deploy', 'bosun-daily.sh');
+  const result = spawnSync('bash', [script], {
+    cwd: bin, encoding: 'utf8', timeout: 5_000,
+    env: {
+      ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: callsFile, LEEBOARD_HOME: store,
+      LEEBOARD_BOSUN_MODEL: 'full-model', LEEBOARD_BOSUN_RUNNER: 'claude', LEEBOARD_BOSUN_THINKING: 'low',
+      LEEBOARD_BOSUN_REVIEW_MODEL: 'separate review model', LEEBOARD_BOSUN_REVIEW_RUNNER: 'codex',
+      LEEBOARD_BOSUN_REVIEW_THINKING: 'high', LEEBOARD_BOSUN_DECISIONS_TO: 'project:leeboard',
+      REVIEW_JSON: JSON.stringify({ requestChanged: true, requestId: 'request-owner-decisions-0001' }),
+      ...overrides,
+    },
+  });
+  const calls: { program: string; args: string[]; cwd: string }[] = readFileSync(callsFile, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+  return { result, calls, store };
+}
+
+describe('daily deployment', () => {
+  it('passes independent settings to review after full, prints JSON and alerts with just the request id', () => {
+    const { result, calls, store } = daily();
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ requestChanged: true, requestId: 'request-owner-decisions-0001' });
+    expect(calls.map(({ program }) => program)).toEqual(['node', 'node', 'notify-send', 'git', 'git', 'git', 'git']);
+    expect(calls[0]!.args).toEqual([CLI, 'bosun', '--full', '--if-changed', '--runner', 'claude',
+      '--model', 'full-model', '--thinking', 'low', '--timeout', '30']);
+    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'codex',
+      '--model', 'separate review model', '--decisions-to', 'project:leeboard', '--thinking', 'high']);
+    expect(calls[2]!.args).toEqual(['Bosun owner review', 'Request: request-owner-decisions-0001']);
+    expect(calls.slice(3).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
+    expect(calls.slice(3).every(({ cwd }) => cwd === store)).toBe(true);
+  });
+
+  it('runs after quick maintenance and defaults the review runner to pi', () => {
+    const { result, calls } = daily({ LEEBOARD_BOSUN_MODEL: '', LEEBOARD_BOSUN_REVIEW_RUNNER: '', LEEBOARD_BOSUN_REVIEW_THINKING: '' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(calls[0]!.args).toEqual([CLI, 'bosun']);
+    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'pi',
+      '--model', 'separate review model', '--decisions-to', 'project:leeboard']);
+  });
+
+  it.each([
+    ['unchanged request', { REVIEW_JSON: '{"requestChanged":false,"requestId":"request-1"}' }, 0, false],
+    ['malformed JSON', { REVIEW_JSON: 'not JSON' }, 0, false],
+    ['failed review', { REVIEW_STATUS: '4' }, 4, false],
+    ['both passes fail', { FIRST_STATUS: '3', REVIEW_STATUS: '4' }, 3, false],
+    ['failed full, successful review, failed notifier', { FIRST_STATUS: '3', NOTIFY_STATUS: '9' }, 3, true],
+    ['failed notifier alone', { NOTIFY_STATUS: '9' }, 0, true],
+  ] as const)('preserves status and git sequence for %s', (_description, env, status, notified) => {
+    const { result, calls } = daily(env);
+    expect(result.status, result.stderr).toBe(status);
+    expect(calls.slice(0, 2).map(({ args }) => args[2])).toEqual(['--full', '--review']);
+    expect(calls.some(({ program }) => program === 'notify-send')).toBe(notified);
+    expect(calls.filter(({ program }) => program === 'git').map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
+  });
+});

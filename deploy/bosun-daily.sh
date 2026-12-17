@@ -2,9 +2,8 @@
 # Daily Bosun pass (run by leeboard-bosun.timer), then commit and push the store so each
 # day's changes are one reviewable commit.
 #
-# The LLM pass needs a runner and model, normally from ~/.config/leeboard/bosun.env:
-#   LEEBOARD_BOSUN_RUNNER=pi|claude|codex  LEEBOARD_BOSUN_MODEL=<id>  LEEBOARD_BOSUN_THINKING=<level>
-# Without a model it runs only the deterministic quick pass.
+# The full and owner-review passes are configured independently in bosun.env.
+# Without a full-pass model, run quick maintenance before any owner review.
 set -euo pipefail
 
 store="${LEEBOARD_HOME:-$HOME/.leeboard}"
@@ -17,6 +16,29 @@ if [ -n "${LEEBOARD_BOSUN_MODEL:-}" ]; then
     ${LEEBOARD_BOSUN_THINKING:+--thinking "$LEEBOARD_BOSUN_THINKING"} --timeout 30 || status=$?
 else
   "${lb[@]}" bosun || status=$?
+fi
+
+if [ -n "${LEEBOARD_BOSUN_REVIEW_MODEL:-}" ]; then
+  review=(bosun --review --json --timeout 30 --runner "${LEEBOARD_BOSUN_REVIEW_RUNNER:-pi}"
+    --model "$LEEBOARD_BOSUN_REVIEW_MODEL" --decisions-to "${LEEBOARD_BOSUN_DECISIONS_TO:-}")
+  if [ -n "${LEEBOARD_BOSUN_REVIEW_THINKING:-}" ]; then
+    review+=(--thinking "$LEEBOARD_BOSUN_REVIEW_THINKING")
+  fi
+  review_status=0
+  review_json="$("${lb[@]}" "${review[@]}")" || review_status=$?
+  printf '%s\n' "$review_json"
+  if [ "$status" -eq 0 ]; then status=$review_status; fi
+
+  if [ "$review_status" -eq 0 ] && command -v notify-send >/dev/null; then
+    if request_id="$(node -e '
+      const result = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+      if (result.requestChanged === true && typeof result.requestId === "string" && result.requestId.trim()) {
+        process.stdout.write(result.requestId);
+      }
+    ' <<< "$review_json" 2>/dev/null)" && [ -n "$request_id" ]; then
+      notify-send 'Bosun owner review' "Request: $request_id" || :
+    fi
+  fi
 fi
 
 # Commit whatever is in the store, including other sessions' entries, even after a failed
