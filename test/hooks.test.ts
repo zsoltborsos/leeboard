@@ -119,7 +119,7 @@ describe('hooks', () => {
     expect(existsSync(join(home, 'state', 'usage.jsonl'))).toBe(false);
   });
 
-  it('rewrites its own hook on reinstall and restores its executable mode', () => {
+  it('makes its replacement hook executable before publishing it on reinstall', () => {
     const home = tempDir();
     const repo = makeRepo();
     const hook = defaultHook(repo);
@@ -127,7 +127,23 @@ describe('hooks', () => {
     const original = readFileSync(hook, 'utf8');
     writeFileSync(hook, `#!/bin/sh\n${marker}\nexit 42\n`);
     chmodSync(hook, 0o600);
-    expect(spawnLb(home, repo, 'install')).toMatchObject({ status: 0, stderr: '' });
+    // Sample the replacement mode at the rename, before any post-rename chmod can run.
+    const script = `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { pathToFileURL } from 'node:url';
+      process.umask(0o077);
+      const rename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (to === ${JSON.stringify(hook)}) console.log((fs.statSync(from).mode & 0o777).toString(8));
+        rename(from, to);
+      };
+      syncBuiltinESMExports();
+      await import(pathToFileURL(process.argv[1]));
+    `;
+    expect(spawnSync(process.execPath, ['--input-type=module', '-e', script, CLI, 'hooks', 'install'], {
+      cwd: repo, env: { ...process.env, LEEBOARD_HOME: home }, encoding: 'utf8',
+    })).toMatchObject({ status: 0, stdout: '755\n', stderr: '' });
     expect(readFileSync(hook, 'utf8')).toBe(original);
     expect(statSync(hook).mode & 0o777).toBe(0o755);
     expect(spawnLb(home, repo, 'remove')).toMatchObject({ status: 0, stderr: '' });

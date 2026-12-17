@@ -1,9 +1,8 @@
-import { chmodSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { usageError } from '../errors.js';
 import { findRepo, git } from '../git.js';
 import { ok, type RunResult } from '../result.js';
-import { writeFileAtomic } from '../store.js';
 
 const MARKER = '# leeboard pre-push hook';
 const PRE_PUSH_HOOK = `#!/bin/sh
@@ -47,11 +46,20 @@ export function hooksCommand(cwd: string, args: string[]): RunResult {
     throw usageError(`pre-push hook at ${path} is not Leeboard's; add 'lb check --blocks push' to it and propagate its exit status`);
   }
   if (ownership === 'owned') {
-    writeFileAtomic(path, PRE_PUSH_HOOK);
+    // Set the mode before publishing so Git never sees a non-executable replacement.
+    const staging = mkdtempSync(join(dir, '.lb-pre-push-'));
+    try {
+      const replacement = join(staging, 'pre-push');
+      writeFileSync(replacement, PRE_PUSH_HOOK);
+      chmodSync(replacement, 0o755);
+      renameSync(replacement, path);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
   } else {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path, PRE_PUSH_HOOK, { flag: 'wx', mode: 0o755 });
+    chmodSync(path, 0o755);
   }
-  chmodSync(path, 0o755);
   return ok();
 }
