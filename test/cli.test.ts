@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLI, lb, type LbResult, makeRepo, requireBuild, sampleEntry, tempDir } from './helpers.js';
@@ -990,6 +990,24 @@ describe('the built CLI (spawned)', () => {
     expect(unknown.out).toBe('');
     expect(unknown.err).toMatch(/^lb: /);
     expect(spawnLb(home, ['frobnicate'])).toMatchObject({ code: 1, out: '', err: expect.stringMatching(/^lb: unknown command/) });
+  });
+
+  it('exits quietly with the code of the command when stdout is closed early', async () => {
+    const home = tempDir('lb-home-');
+    spawnLb(home, ['hold', '--title', 'No runs', '--release', 'r', '--blocks', 't']);
+    const closedEarly = (args: string[]) =>
+      new Promise<LbResult>((resolve) => {
+        const child = spawn('node', [CLI, ...args], {
+          cwd: tempDir('lb-cwd-'),
+          env: { ...process.env, LEEBOARD_HOME: home },
+        });
+        child.stdout.destroy();
+        let err = '';
+        child.stderr.on('data', (chunk) => (err += chunk));
+        child.on('close', (code) => resolve({ code: code ?? -1, out: '', err }));
+      });
+    expect(await closedEarly(['--help'])).toEqual({ code: 0, out: '', err: '' });
+    expect(await closedEarly(['check', '--blocks', 't'])).toEqual({ code: 3, out: '', err: '' });
   });
 
   it('runs directly through its shebang', () => {
