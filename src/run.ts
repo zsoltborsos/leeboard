@@ -136,6 +136,7 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   review: ['mark-seen'],
   check: ['blocks'],
   guard: [],
+  hooks: [],
   usage: ['since'],
   bosun: ['quick', 'full', 'dry-run', 'runner', 'model', 'thinking', 'memory-root', 'timeout', 'if-changed'],
   project: ['path', 'remote'],
@@ -242,6 +243,8 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
         identity: { harness: null, session: null, origin: 'agent-inferred' },
       }, tag, argv[separator.index + 1]!, argv.slice(separator.index + 2), cwd, env);
     }
+    case 'hooks':
+      return (await import('./commands/hooks.js')).hooksCommand(values.cwd ? resolve(cwd, values.cwd) : cwd, args);
     case 'usage':
       return usageCommand(home, values);
     case 'bosun':
