@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { readWatermark, scanMirror, writeWatermark } from '../bosun/mirror.js';
 import { PROMPT_TEMPLATE, renderPrompt } from '../bosun/prompt.js';
-import { type AgentExit, buildInvocation, NEEDS_MODEL, parseStream, type Runner, runAgent, type Usage, validateRunnerOptions } from '../bosun/runner.js';
+import { type AgentExit, buildInvocation, NEEDS_MODEL, parseStream, type Runner, RUNNERS, runAgent, type Usage, validateRunnerOptions } from '../bosun/runner.js';
 import { readSection } from '../change.js';
 import type { Ctx } from '../context.js';
 import { timestamp } from '../entry.js';
@@ -131,7 +131,7 @@ export async function bosunFullCommand({ home, ctx, env, cwd }: FullContext, fla
     }
   }
   const result = await bosunFull(ctx(), {
-    runner: flags.runner ?? fail('bosun --full needs --runner pi|claude'),
+    runner: flags.runner ?? fail(`bosun --full needs --runner ${RUNNERS.join('|')}`),
     model: flags.model ?? fail(NEEDS_MODEL),
     thinking: flags.thinking,
     memoryRoot,

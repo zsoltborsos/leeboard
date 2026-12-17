@@ -33,7 +33,7 @@ const USAGE = `Usage: lb <command> [options]
   lb usage [--since <ISO date>] [--json]  observed brief, check, show and search usage
   lb bosun [--quick] [--dry-run] [--json]
                                           deterministic store maintenance
-  lb bosun --full --runner <pi|claude> --model <id> [--thinking <level>]
+  lb bosun --full --runner <pi|claude|codex> --model <id> [--thinking <level>]
            [--memory-root <dir>] [--timeout <minutes>] [--if-changed] [--json]
                                           LLM maintenance pass
   lb add <rule|reference|grant|hold|handoff|request> --title <t> [--body <text>|-] [--scope <s>]

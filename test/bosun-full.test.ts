@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWatermark, writeWatermark } from '../src/bosun/mirror.js';
+import { KICKOFF } from '../src/bosun/runner.js';
 import { bosunFull, fullPassNeeded, renderFull } from '../src/commands/bosun-full.js';
 import { createEntry } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
@@ -224,7 +225,8 @@ describe('bosun --full refuses bad input before changing anything', () => {
   it.each([
     ['an unknown runner', { runner: 'gemini' }],
     ['an empty model', { model: ' ' }],
-    ['a thinking level the runner lacks', { runner: 'claude', thinking: 'minimal' }],
+    ['a thinking level Claude lacks', { runner: 'claude', thinking: 'minimal' }],
+    ['a thinking level Codex lacks', { runner: 'codex', thinking: 'max' }],
     ['a non-positive timeout', { timeoutMinutes: 0 }],
     ['a missing memory root', { memoryRoot: '/no/such/memory/root' }],
   ])('%s', async (_name, override) => {
@@ -268,6 +270,63 @@ describe('lb bosun --full', () => {
 
   describe('with an agent', () => {
     beforeAll(requireBuild);
+    const codexArgs = (memory: string) => [
+      'bosun', '--full', '--runner', 'codex', '--model', 'gpt-fake', '--thinking', 'high', '--memory-root', memory, '--json',
+    ];
+
+    it('runs Codex as Bosun and records a clean pass with uncached input and no cost', async () => {
+      const w = world({ script: [] });
+      const result = await lb(codexArgs(w.memory), { ...w.env, LEEBOARD_HOME: w.home });
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      const { runId, dir } = JSON.parse(result.stdout);
+      const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+      expect(w.calls()).toEqual([{
+        runner: 'codex',
+        cwd: w.home,
+        env: { LEEBOARD_HOME: w.home, LEEBOARD_HARNESS: 'bosun', LEEBOARD_SESSION: runId, ANTHROPIC_API_KEY: true },
+        args: [
+          'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+          '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-C', w.home, '-m', 'gpt-fake',
+          '-c', 'model_reasoning_effort=high', prompt + '\n' + KICKOFF,
+        ],
+      }]);
+      expect(readFileSync(join(dir, 'report.md'), 'utf8')).toBe(REPORT + '\n');
+      expect(readFileSync(join(dir, 'transcript.jsonl'), 'utf8')).toContain('"type":"turn.completed"');
+      expect(JSON.parse(readFileSync(join(dir, 'run.json'), 'utf8'))).toMatchObject({
+        runId, runner: 'codex', clean: true,
+        model: { requested: 'gpt-fake', reported: null }, thinking: { requested: 'high', reported: null },
+        usage: { input: 500, cacheRead: 700, cacheWrite: 25, output: 80 }, costUsd: null, turns: 3,
+        mirror: { new: 1, changed: 0, deleted: 0, watermarkWritten: true },
+      });
+      expect(readWatermark(w.home)).toEqual({ '-mnt-p-a/memory/note.md': sha('Owner: always do X.\n') });
+      expect(JSON.parse(readFileSync(join(w.home, 'state', 'bosun', 'last-clean.json'), 'utf8')))
+        .toEqual({ runId, logOffset: logSize(w.home) });
+    });
+
+    it.each(['error', 'turn.failed'])('keeps the Codex report but not the new watermark on %s with exit 0', async (type) => {
+      const w = world({ script: [] });
+      const previous = { '-mnt-p-a/memory/older.md': sha('older') };
+      writeWatermark(w.home, previous);
+      const result = await lb(codexArgs(w.memory), { ...w.env, LEEBOARD_HOME: w.home, FAKE_CODEX_STREAM_ERROR: type });
+      expect(result).toMatchObject({ code: 1, stderr: expect.stringContaining('did not finish cleanly') });
+      const { dir } = JSON.parse(result.stdout);
+      expect(JSON.parse(readFileSync(join(dir, 'run.json'), 'utf8')))
+        .toMatchObject({ runner: 'codex', clean: false, exit: { code: 0 }, mirror: { watermarkWritten: false } });
+      expect(readFileSync(join(dir, 'report.md'), 'utf8')).toBe(REPORT + '\n');
+      expect(readWatermark(w.home)).toEqual(previous);
+      expect(existsSync(join(w.home, 'state', 'bosun', 'last-clean.json'))).toBe(false);
+    });
+
+    it('refuses an oversized Codex prompt without starting the agent or advancing the watermark', async () => {
+      const w = world({ script: [] });
+      for (let i = 0; i < 32; i++) {
+        writeFileSync(join(w.memory, '-mnt-p-a', 'memory', `extra-${i}.md`), 'é'.repeat(2048));
+      }
+      const result = await lb(codexArgs(w.memory), { ...w.env, LEEBOARD_HOME: w.home });
+      expect(result).toMatchObject({ code: EXIT.USAGE, stderr: expect.stringMatching(/\d+ bytes; codex.*limit 120000/) });
+      expect(existsSync(w.env.FAKE_RUNNER_LOG!)).toBe(false);
+      expect(readWatermark(w.home)).toEqual({});
+    });
 
     it('runs a full pass, prints the summary, and exits 0', async () => {
       const w = world();
@@ -322,7 +381,8 @@ describe('lb bosun --full', () => {
   it('needs --runner and --model, and does not combine with --dry-run', async () => {
     const w = world();
     const env = { ...w.env, LEEBOARD_HOME: w.home };
-    expect(await lb(['bosun', '--full', '--model', 'm', '--memory-root', w.memory], env)).toMatchObject({ code: 1, stderr: expect.stringContaining('--runner') });
+    expect(await lb(['--help'], env)).toMatchObject({ code: 0, stdout: expect.stringContaining('--runner <pi|claude|codex>') });
+    expect(await lb(['bosun', '--full', '--model', 'm', '--memory-root', w.memory], env)).toMatchObject({ code: 1, stderr: expect.stringContaining('--runner pi|claude|codex') });
     expect(await lb(['bosun', '--full', '--runner', 'pi', '--memory-root', w.memory], env)).toMatchObject({ code: 1, stderr: expect.stringContaining('--model') });
     expect(await lb(['bosun', '--full', '--dry-run', '--runner', 'pi', '--model', 'm'], env)).toMatchObject({ code: 1, stderr: expect.stringContaining('--dry-run') });
     expect(await lb(['bosun', '--full', '--runner', 'pi', '--model', 'm', '--timeout', 'soon', '--memory-root', w.memory], env)).toMatchObject({ code: 1, stderr: expect.stringContaining('--timeout') });
