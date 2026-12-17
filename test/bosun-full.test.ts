@@ -222,7 +222,7 @@ describe('bosun --full refuses bad input before changing anything', () => {
   };
 
   it.each([
-    ['an unknown runner', { runner: 'codex' }],
+    ['an unknown runner', { runner: 'gemini' }],
     ['an empty model', { model: ' ' }],
     ['a thinking level the runner lacks', { runner: 'claude', thinking: 'minimal' }],
     ['a non-positive timeout', { timeoutMinutes: 0 }],

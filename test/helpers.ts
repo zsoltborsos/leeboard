@@ -80,8 +80,8 @@ export function requireBuild(): void {
 }
 
 /**
- * A bin directory with fake `pi` and `claude` (test/fixtures/fake-runner.mjs) and an `lb`
- * that runs this repository's build; put it first on PATH.
+ * A bin directory with fake `pi`, `claude` and `codex` (test/fixtures/fake-runner.mjs)
+ * and an `lb` that runs this repository's build; put it first on PATH.
  */
 export function fakeRunnerBin(): string {
   const bin = tempDir('lb-bin-');
@@ -89,7 +89,7 @@ export function fakeRunnerBin(): string {
     writeFileSync(join(bin, name), `#!/bin/sh\nexec node ${command.map((part) => `"${part}"`).join(' ')} "$@"\n`);
     chmodSync(join(bin, name), 0o755);
   };
-  for (const runner of ['pi', 'claude']) shim(runner, join(REPO, 'test', 'fixtures', 'fake-runner.mjs'), runner);
+  for (const runner of ['pi', 'claude', 'codex']) shim(runner, join(REPO, 'test', 'fixtures', 'fake-runner.mjs'), runner);
   shim('lb', CLI);
   return bin;
 }

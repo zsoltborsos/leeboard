@@ -1,8 +1,8 @@
-// Stands in for `pi` and `claude` in tests: records how it was called, runs scripted `lb`
-// commands (as the agent would, through bash), then replays the runner's recorded stream
-// with the final assistant text replaced by the scripted report.
+// Stands in for `pi`, `claude` and `codex` in tests: records how it was called, runs scripted
+// `lb` commands (as the agent would, through bash), then replays the runner's stream with the
+// final assistant text replaced by the scripted report.
 //
-//   node fake-runner.mjs <pi|claude> [runner args...]
+//   node fake-runner.mjs <pi|claude|codex> [runner args...]
 //
 // Environment:
 //   FAKE_RUNNER_LOG        append {runner, args, cwd, env} as one JSON line
@@ -10,6 +10,7 @@
 //   FAKE_REPORT_FILE       final assistant text (default: the recorded "done")
 //   FAKE_RUNNER_SLEEP_MS   sleep this long after the first half of the stream
 //   FAKE_RUNNER_EXIT       exit code (default 0)
+//   FAKE_CODEX_STREAM_ERROR append a Codex `error` or `turn.failed` event without changing the exit code
 //   FAKE_RUNNER_WRITE_REAL append a bosun-attributed line to ~/.leeboard/log.jsonl (the trial safety check must catch it)
 //   FAKE_RUNNER_WRITE_REAL_OTHER append another session's line (the safety check must allow it)
 import { spawnSync } from 'node:child_process';
@@ -65,4 +66,9 @@ const half = Math.floor(lines.length / 2);
 process.stdout.write(lines.slice(0, half).join('\n') + '\n');
 if (env.FAKE_RUNNER_SLEEP_MS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(env.FAKE_RUNNER_SLEEP_MS));
 process.stdout.write(lines.slice(half).join('\n') + '\n');
+if (runner === 'codex') {
+  const type = env.FAKE_CODEX_STREAM_ERROR;
+  if (type === 'error') process.stdout.write(JSON.stringify({ type, message: 'fake error' }) + '\n');
+  if (type === 'turn.failed') process.stdout.write(JSON.stringify({ type, error: { message: 'fake error' } }) + '\n');
+}
 process.exitCode = Number(env.FAKE_RUNNER_EXIT ?? 0);
