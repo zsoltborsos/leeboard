@@ -9,9 +9,12 @@ import { CLI, makeRepo, requireBuild, sampleEntry, tempDir } from './helpers.js'
 
 beforeAll(requireBuild);
 
-function spawnLb(home: string, cwd: string, args: string[], input?: string) {
+function spawnLb(home: string, cwd: string, args: string[], { env, input }: {
+  env?: NodeJS.ProcessEnv;
+  input?: string;
+} = {}) {
   return spawnSync(process.execPath, [CLI, ...args], {
-    cwd, env: { ...process.env, LEEBOARD_HOME: home }, encoding: 'utf8', input,
+    cwd, env: { ...process.env, ...env, LEEBOARD_HOME: home }, encoding: 'utf8', input,
   });
 }
 
@@ -30,10 +33,22 @@ describe('guard', () => {
       `console.log(JSON.stringify([process.cwd(), require('node:fs').readFileSync(0, 'utf8'), ...process.argv.slice(1)]));
        console.error('child stderr'); process.exitCode = 7;`,
       '--', ...childArgs,
-    ], 'child stdin\n');
+    ], { input: 'child stdin\n' });
     expect(r).toMatchObject({ status: 7, stdout: JSON.stringify([cwd, 'child stdin\n', ...childArgs]) + '\n', stderr: 'child stderr\n' });
     expect(readUsage(home)).toEqual([expect.objectContaining({
       cwd: checked, command: 'check', tag: 'push', guard: true, blocked: false, harness: null, session: null,
+    })]);
+  });
+
+  it.each([
+    { env: { CLAUDE_CODE_SESSION_ID: 's-guard' }, harness: 'claude-code', session: 's-guard' },
+    { env: { LEEBOARD_HARNESS: 'pi', LEEBOARD_SESSION: 's-env' }, harness: 'pi', session: 's-env' },
+  ])('records the caller identity from the environment: $harness', ({ env, harness, session }) => {
+    const home = tempDir();
+    expect(spawnLb(home, tempDir(), ['guard', 'push', '--', process.execPath, '-e', ''], { env }))
+      .toMatchObject({ status: 0, stdout: '', stderr: '' });
+    expect(readUsage(home)).toEqual([expect.objectContaining({
+      command: 'check', tag: 'push', guard: true, blocked: false, harness, session,
     })]);
   });
 
@@ -51,7 +66,9 @@ describe('guard', () => {
     expect(checked).toMatchObject({ status: 3, stdout: expect.stringContaining(hold.id), stderr: '' });
     const marker = join(cwd, 'ran');
     const child = markerChild(marker);
-    const refused = spawnLb(home, cwd, ['guard', 'push', '--cwd', relative(cwd, repo), '--', ...child]);
+    const refused = spawnLb(home, cwd, [
+      'guard', 'push', '--cwd', relative(cwd, repo), '--harness', 'pi', '--session', 's-blocked', '--', ...child,
+    ]);
     expect(refused).toMatchObject({
       status: 3, stdout: '', stderr: 'lb guard: push is blocked by an active hold\n' + checked.stdout,
     });
@@ -59,7 +76,7 @@ describe('guard', () => {
     expect(readUsage(home)).toEqual([
       expect.objectContaining({ command: 'check', blocked: true }),
       expect.objectContaining({
-        command: 'check', tag: 'push', guard: true, blocked: true, project: 'alpha', cwd: repo, harness: null, session: null,
+        command: 'check', tag: 'push', guard: true, blocked: true, project: 'alpha', cwd: repo, harness: 'pi', session: 's-blocked',
       }),
     ]);
     expect(spawnLb(home, cwd, ['guard', 'push', '--', ...child])).toMatchObject({ status: 0, stdout: '', stderr: '' });

@@ -386,8 +386,8 @@ follow it. `--cwd` selects where to look up holds, not where the command runs. I
 plain `check` output, all on stderr. Otherwise it runs the command directly (no
 shell) in the invocation directory with inherited stdin, stdout and stderr. It
 returns the command's status, `128 + signal number` if it dies by signal, or 127
-with an `lb:` diagnostic if it cannot start. Guard uses no identity and records an
-anonymous check usage line with `guard: true`, not the command or its arguments.
+with an `lb:` diagnostic if it cannot start. Guard needs no identity but records the
+caller's identity like `check`, with `guard: true` and no command or arguments.
 
 `lb hooks install [--cwd <dir>]` writes an executable `pre-push` hook using Git's
 effective hooks directory (`core.hooksPath` if set). The hook resolves the pushing
@@ -635,8 +635,8 @@ owner replies in plain words ("drop 3, fix 5") and the agent applies it.
 
 **Measurement.** There is no "was this helpful?" prompt. `lb brief` and `lb check` each
 append one record (time, harness, session, project, directory, and entry count and size
-or tag and outcome) to `state/usage.jsonl`. `lb guard` counts as an anonymous check,
-marked with `guard: true`. The write is best-effort and never changes
+or tag and outcome) to `state/usage.jsonl`. `lb guard` counts as a check and records
+identity the same way, with `guard: true`. The write is best-effort and never changes
 the command's output or exit code; a record containing credential-like text is dropped.
 `lb usage [--since <ISO date or timestamp>]` reports, for brief and check separately:
 calls, distinct sessions, anonymous calls (no session id), sessions by harness, calls by

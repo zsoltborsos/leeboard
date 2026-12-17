@@ -244,7 +244,7 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Pr
       return (await import('./commands/guard.js')).guardCommand({
         ...readCtx,
         cwd: values.cwd ? resolve(cwd, values.cwd) : cwd,
-        identity: { harness: null, session: null, origin: 'agent-inferred' },
+        identity: resolveIdentity(values, env),
       }, tag, argv[separator.index + 1]!, argv.slice(separator.index + 2), cwd, env);
     }
     case 'hooks':
