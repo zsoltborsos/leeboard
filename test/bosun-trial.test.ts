@@ -257,9 +257,9 @@ describe('bosun trial script', () => {
 
   it('refuses a malformed model list', () => {
     const w = world();
-    const result = w.trial(['--models', 'codex:gpt', '--out', w.out]);
+    const result = w.trial(['--models', 'gemini:gpt', '--out', w.out]);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("bad model 'codex:gpt'");
+    expect(result.stderr).toContain("bad model 'gemini:gpt'");
     expect(existsSync(w.out)).toBe(false);
   });
 });
