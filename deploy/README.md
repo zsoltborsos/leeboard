@@ -26,7 +26,9 @@ run a missed pass at the next opportunity, for example after the computer was of
    after a failed pass, because the store is the record. The script then exits with the
    first nonzero pass status, or 0 if both passes succeeded.
 
-The job runs from `dist/`, so rebuilding (`npm run build`) changes the next run's code.
+The user service allows 75 minutes: up to 30 minutes each for the full and review
+passes, plus time for startup, notification, and committing and pushing the store.
+Rebuild (`npm run build`) to change the code the next run loads from `dist/`.
 
 ## Requirements
 
