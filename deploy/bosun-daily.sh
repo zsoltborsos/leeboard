@@ -3,7 +3,7 @@
 # day's changes are one reviewable commit.
 #
 # The LLM pass needs a runner and model, normally from ~/.config/leeboard/bosun.env:
-#   LEEBOARD_BOSUN_RUNNER=pi|claude  LEEBOARD_BOSUN_MODEL=<id>  LEEBOARD_BOSUN_THINKING=<level>
+#   LEEBOARD_BOSUN_RUNNER=pi|claude|codex  LEEBOARD_BOSUN_MODEL=<id>  LEEBOARD_BOSUN_THINKING=<level>
 # Without a model it runs only the deterministic quick pass.
 set -euo pipefail
 

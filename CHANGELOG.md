@@ -63,10 +63,10 @@ First public release.
   `user`, with restrictions for unattended runners: no holds or grants, and changes only
   to their own entries.
 - Bosun, the librarian: a deterministic quick pass (`lb bosun`) and an LLM full pass
-  (`lb bosun --full`, through `pi` or `claude -p`) that mirrors Claude Code memory notes,
-  merges duplicates, re-scopes and tightens entries, and writes a report.
+  (`lb bosun --full`, through `pi`, `claude -p` or `codex exec`) that mirrors Claude Code
+  memory notes, merges duplicates, re-scopes and tightens entries, and writes a report.
   `scripts/bosun-trial.mjs`, a scorer and a synthetic fixture (`trials/bosun/`) for
-  comparing models.
+  comparing models. Codex can be selected for both the daily pass and trials.
 - A systemd user timer for a daily Bosun pass that commits and pushes the store
   (`deploy/`).
 - The `memory` and `catchup` agent skills (`skills/`).

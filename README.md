@@ -321,18 +321,19 @@ Agents write freely, so something has to keep the store small and consistent.
   `until` date and reports dead path references, entries citing superseded or missing
   entries, exact duplicates, holds untouched for a week, and files that cannot be parsed.
   `--dry-run` changes nothing.
-- `lb bosun --full --runner <pi|claude> --model <id>` also runs an LLM agent that mirrors
+- `lb bosun --full --runner <pi|claude|codex> --model <id>` also runs an LLM agent that mirrors
   new Claude Code memory notes into entries, merges duplicates, resolves clear
   contradictions, fixes titles and scopes, and retires entries that fail the admission
   test, and writes a report listing everything it changed or left in doubt. Its prompt
   confines it to `lb`, and `lb` refuses to let Bosun purge or revoke an entry the owner
   wrote. The agent has a real shell, so use a runner and model you trust
   ([SECURITY.md](SECURITY.md)). `--if-changed` skips the agent when nothing is new.
-- The runners: [Pi](https://github.com/earendil-works/pi) (`pi`, the default) needs a
-  configured model provider. `claude` uses your Claude Code login and removes
+- The runners: [Pi](https://github.com/earendil-works/pi) (`pi`, the daily job's default)
+  needs a configured model provider. `claude` uses your Claude Code login and removes
   `ANTHROPIC_API_KEY` from its environment, so an API-key-only setup will not
-  authenticate. Memory notes are read from `~/.claude/projects` (`--memory-root <dir>`
-  to change); without Claude Code there are none to mirror.
+  authenticate. `codex` runs `codex exec` with the store as its workspace-write sandbox.
+  Memory notes are read from `~/.claude/projects` (`--memory-root <dir>` to change);
+  without Claude Code there are none to mirror.
 
 Read what it did with `lb review`. Every change is a status change or a revision, logged
 and kept in the store's git history.

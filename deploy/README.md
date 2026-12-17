@@ -29,7 +29,7 @@ The job runs from `dist/`, so rebuilding (`npm run build`) changes the next run'
   `git push` works (the README's `git push -u origin main` does this). Git needs a commit
   identity for that repository.
 - `node` is on the `PATH` of the systemd user manager. For `--full` the chosen runner
-  (`pi` or `claude`) must be too, and logged in. `claude` uses the Claude Code login and
+  (`pi`, `claude` or `codex`) must be too, and logged in. `claude` uses the Claude Code login and
   ignores `ANTHROPIC_API_KEY`.
 - `git push` can authenticate without a prompt, for example through an SSH agent whose
   socket is in the user manager's environment.
@@ -55,9 +55,9 @@ EOF
 
 | Variable | Meaning |
 |---|---|
-| `LEEBOARD_BOSUN_RUNNER` | `pi` or `claude`; default `pi` |
+| `LEEBOARD_BOSUN_RUNNER` | `pi`, `claude` or `codex`; default `pi` |
 | `LEEBOARD_BOSUN_MODEL` | Model id. If unset or empty, only the quick pass runs |
-| `LEEBOARD_BOSUN_THINKING` | Optional reasoning level (pi: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; claude: `low`, `medium`, `high`, `xhigh`, `max`) |
+| `LEEBOARD_BOSUN_THINKING` | Optional reasoning level (pi: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; claude: `low`, `medium`, `high`, `xhigh`, `max`; codex: `none`, `low`, `medium`, `high`, `xhigh`) |
 | `LEEBOARD_HOME` | Optional; the store, if it is not `~/.leeboard` |
 
 Bosun's quality decides what every future session reads, so choose the model by trying it

@@ -347,7 +347,7 @@ lb purge <id>... [--dry-run]     lb purge --closed [--days <n>] [--dry-run]
 
 lb project add|rename|remove|list
 lb bosun [--quick] [--dry-run]
-lb bosun --full --runner <pi|claude> --model <id> [--thinking <level>]
+lb bosun --full --runner <pi|claude|codex> --model <id> [--thinking <level>]
          [--memory-root <dir>] [--timeout <minutes>] [--if-changed]
 ```
 
@@ -550,17 +550,19 @@ from the daily job (`deploy/README.md`) or by hand to persist `expired`.
 
 ### 10.2 Full pass
 
-`lb bosun --full --runner <pi|claude> --model <id>` runs an LLM agent as harness `bosun`
-(session = the run id), with `bosun/prompt.md` as its instructions plus a context block.
-`--thinking <level>` sets reasoning effort (pi: `off`, `minimal`, `low`, `medium`,
-`high`, `xhigh`, `max`; claude: `low` to `max`), `--timeout <minutes>` defaults to 30,
-`--memory-root <dir>` defaults to `~/.claude/projects`. It cannot be combined with
+`lb bosun --full --runner <pi|claude|codex> --model <id>` runs an LLM agent as harness
+`bosun` (session = the run id), with `bosun/prompt.md` as its instructions plus a context
+block. `--thinking <level>` sets reasoning effort (pi: `off`, `minimal`, `low`, `medium`,
+`high`, `xhigh`, `max`; claude: `low` to `max`; codex: `none`, `low`, `medium`, `high`,
+`xhigh`, with support varying by model). `--timeout <minutes>` defaults to 30;
+`--memory-root <dir>` defaults to `~/.claude/projects`. `--full` cannot be combined with
 `--quick` or `--dry-run`.
 
-The agent works in the store directory and changes it only through `lb`, with two tools
-(bash and read). The prompt tells it to change only what is defective, to retire only
-what fails the admission test, to leave anything it doubts alone and list it, and to end
-with a report in fixed sections. In order:
+The agent works in the store directory and is instructed to change it only through `lb`.
+Pi and Claude are limited to bash and read tools; Codex uses a workspace-write sandbox.
+The prompt tells the agent to change only what is defective, to retire only what fails
+the admission test, to leave anything it doubts alone and list it, and to end with a
+report in fixed sections. In order:
 
 1. **Mirror** new, changed and deleted Claude memory notes (section 10.3).
 2. **Consolidate**: merge near-duplicates into one survivor with a `supersedes` link;
@@ -582,6 +584,7 @@ Runner specifics:
 |---|---|---|
 | `pi` | `pi -p --mode json --no-session --no-context-files --no-skills --no-extensions --tools bash,read` | The prompt is passed as a file |
 | `claude` | `claude -p --output-format stream-json --permission-mode bypassPermissions --tools Bash,Read --no-session-persistence` | `ANTHROPIC_API_KEY` is removed so the login is used; `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` stops the run writing memory notes it would mirror next time; the prompt must be under 120,000 bytes |
+| `codex` | `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --sandbox workspace-write -c approval_policy=never -C <store>` | Uses the store as its writable workspace and never prompts for approval. The combined prompt and kickoff must be at most 120,000 bytes. The stream reports token usage, not model, effort or cost. |
 
 Each run writes `state/bosun/<run id>/` with `prompt.md`, `transcript.jsonl`,
 `stderr.log`, `report.md` (when the agent produced a final message) and `run.json`
