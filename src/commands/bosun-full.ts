@@ -64,7 +64,7 @@ export interface FullResult {
 
 const DEFAULT_MEMORY_ROOT = (): string => join(homedir(), '.claude', 'projects');
 
-/** Where the last clean full pass left the change log, so an idle day can skip the agent. */
+/** The change log offset at the start of the last clean full pass, so an idle day can skip the agent. */
 const lastCleanPath = (home: string): string => join(home, 'state', 'bosun', 'last-clean.json');
 
 /**
@@ -158,6 +158,7 @@ export async function bosunFull(ctx: Ctx, options: FullOptions): Promise<FullRes
   const allowMissing = options.memoryRoot === undefined;
   const runId = `bosun-${timestamp(ctx.now).replace(/[-:]/g, '')}`;
   const invocationBase = { runner, model, thinking: options.thinking, home: ctx.home, session: runId, env: options.env };
+  const logOffset = logSize(ctx.home);
 
   // Reading the memory root changes nothing; a missing root fails here, unless it is the
   // default one and nothing was mirrored yet (no Claude Code on this machine).
@@ -234,7 +235,7 @@ export async function bosunFull(ctx: Ctx, options: FullOptions): Promise<FullRes
     mirror: { ...counts, watermarkWritten: clean },
   };
   writeFileSync(join(dir, 'run.json'), JSON.stringify(run, null, 2) + '\n');
-  if (clean) writeFileAtomic(lastCleanPath(ctx.home), JSON.stringify({ runId, logOffset: logSize(ctx.home) }) + '\n');
+  if (clean) writeFileAtomic(lastCleanPath(ctx.home), JSON.stringify({ runId, logOffset }) + '\n');
 
   return { runId, dir, reportPath, clean, quick, mirror: counts, changes: countChanges(ctx.home, logStart, runId), run };
 }

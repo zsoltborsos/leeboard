@@ -259,6 +259,24 @@ describe('fullPassNeeded: skip an idle full pass', () => {
     expect(fullPassNeeded(w.home, w.memory)).toEqual({ needed: true, reason: '1 entry change by other sessions' });
   });
 
+  it('keeps an entry written during a clean full pass eligible for the next pass', async () => {
+    const w = world({ script: [] });
+    createEntry(w.ctx, { kind: 'rule', title: 'Written before Bosun starts', scope: 'global' });
+    const logOffset = logSize(w.home);
+    expect(logOffset).toBeGreaterThan(0);
+
+    const running = bosunFull(w.ctx, { runner: 'pi', model: 'm', memoryRoot: w.memory, timeoutMinutes: 1, env: w.env });
+    // Write before yielding to the runner's exit handler.
+    const other: Ctx = { ...w.ctx, identity: { harness: 'claude-code', session: 'other', origin: 'agent-inferred' } };
+    createEntry(other, { kind: 'rule', title: 'Written while Bosun runs', scope: 'global' });
+    const result = await running;
+
+    expect(result.clean).toBe(true);
+    expect(fullPassNeeded(w.home, w.memory)).toEqual({ needed: true, reason: '1 entry change by other sessions' });
+    expect(JSON.parse(readFileSync(join(w.home, 'state', 'bosun', 'last-clean.json'), 'utf8')))
+      .toEqual({ runId: result.runId, logOffset });
+  });
+
   it('keeps asking for a run after a failed one', async () => {
     const w = world({ exit: 2 });
     await bosunFull(w.ctx, { runner: 'pi', model: 'm', memoryRoot: w.memory, timeoutMinutes: 1, env: w.env });
@@ -277,6 +295,7 @@ describe('lb bosun --full', () => {
 
     it('runs Codex as Bosun and records a clean pass with uncached input and no cost', async () => {
       const w = world({ script: [] });
+      const logOffset = logSize(w.home);
       const result = await lb(codexArgs(w.memory), { ...w.env, LEEBOARD_HOME: w.home });
       expect(result).toMatchObject({ code: 0, stderr: '' });
       const { runId, dir } = JSON.parse(result.stdout);
@@ -303,7 +322,7 @@ describe('lb bosun --full', () => {
       });
       expect(readWatermark(w.home)).toEqual({ '-mnt-p-a/memory/note.md': sha('Owner: always do X.\n') });
       expect(JSON.parse(readFileSync(join(w.home, 'state', 'bosun', 'last-clean.json'), 'utf8')))
-        .toEqual({ runId, logOffset: logSize(w.home) });
+        .toEqual({ runId, logOffset });
     });
 
     it('uses an absolute Codex workspace and agent identity when LEEBOARD_HOME is relative', () => {
