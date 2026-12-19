@@ -6,7 +6,7 @@ import { brief } from '../src/commands/brief.js';
 import { delta } from '../src/commands/delta.js';
 import { renderReview, renderReviewDigest, review, reviewCommand, reviewCounts, reviewDetails } from '../src/commands/review.js';
 import type { Ctx } from '../src/context.js';
-import { type Status } from '../src/entry.js';
+import { type Entry, type Status } from '../src/entry.js';
 import { appendLog, logChange, logSize, readCursor, readReviewCursor, writeReviewCursor } from '../src/log.js';
 import { isInboxId } from '../src/scope.js';
 import { readRevision, scopeDir, writeEntry } from '../src/store.js';
@@ -242,6 +242,48 @@ describe('successor-aware owner review', () => {
 });
 
 describe('revision review details', () => {
+  function expectRevisionHints(ctx: Ctx, entry: Entry, hints: string[]) {
+    expect(JSON.parse(reviewCommand(ctx, { json: true }).stdout)).toMatchObject({
+      new: [], changed: [{ id: entry.id, revisionChanges: hints }], closed: [],
+    });
+    expect(reviewCommand(ctx, {}).stdout).toBe([
+      '## Changed',
+      `- [${entry.id}] ${entry.kind} ${entry.scope}: ${entry.title} (claude-code/abcdefgh, user-stated)`,
+      ...hints.map((hint) => `  ${hint}`),
+      '',
+    ].join('\n'));
+  }
+
+  it('reports changed hold conditions but not resupplied equal values', () => {
+    const { A, B } = world();
+    const hold = createEntry(A, {
+      kind: 'hold', title: 'Release gate', until: '2027-01-01', release: 'After review', blocks: ['push'],
+    });
+    reviewCommand(B, { markSeen: true });
+    reviseEntry(A, hold.id, { until: '2027-02-01', release: 'After signoff', blocks: ['push', 'merge'] });
+    expectRevisionHints(B, hold, ['expiry revised', 'release condition revised', 'blocks revised']);
+
+    reviewCommand(B, { markSeen: true });
+    reviseEntry(A, hold.id, { until: '2027-02-01', release: 'After final signoff', blocks: ['push', 'merge'] });
+    expectRevisionHints(B, hold, ['release condition revised']);
+
+    reviewCommand(B, { markSeen: true });
+    reviseEntry(A, hold.id, { blocks: [] });
+    expectRevisionHints(B, hold, ['blocks revised']);
+  });
+
+  it.each([
+    { kind: 'grant', before: { holder: 'Current maintainer' }, after: { holder: 'New maintainer' }, hint: 'holder revised' },
+    { kind: 'handoff', before: { to: 'any' }, after: { to: 'session:next' }, hint: 'inbox target revised' },
+    { kind: 'request', before: { to: 'any' }, after: { to: 'session:next' }, hint: 'inbox target revised' },
+  ])('reports revised $kind metadata in text and JSON', ({ kind, before, after, hint }) => {
+    const { A, B } = world();
+    const entry = createEntry(A, { kind, title: 'Tracked entry', ...before });
+    reviewCommand(B, { markSeen: true });
+    reviseEntry(A, entry.id, after);
+    expectRevisionHints(B, entry, [hint]);
+  });
+
   it('classifies revised existing entries as Changed and created/revised as New, rendering exact hints', () => {
     const { home, A, B } = world();
     const existing = createEntry(A, { kind: 'rule', title: 'Old title', body: 'Old body' });

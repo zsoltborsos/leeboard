@@ -76,6 +76,11 @@ export function review(ctx: Ctx, options: { peek?: boolean; details?: boolean } 
       if (fields.includes('title')) item.revisionChanges.push(`was: ${record.before.title}`);
       if (fields.includes('scope')) item.revisionChanges.push(`scope: ${record.before.scope} → ${event.scope}`);
       if (fields.includes('body')) item.revisionChanges.push('body revised');
+      if (fields.includes('until')) item.revisionChanges.push('expiry revised');
+      if (fields.includes('release')) item.revisionChanges.push('release condition revised');
+      if (fields.includes('blocks')) item.revisionChanges.push('blocks revised');
+      if (fields.includes('holder')) item.revisionChanges.push('holder revised');
+      if (fields.includes('to')) item.revisionChanges.push('inbox target revised');
     }
     group.push(item);
   }
