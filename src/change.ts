@@ -2,7 +2,7 @@ import type { Ctx } from './context.js';
 import { assertNoCredentials } from './credentials.js';
 import { displayStatus, type Entry, isActive, isValidTarget, KINDS, type Kind, makeId, projectScope, type RevisionBefore, type Status, timestamp } from './entry.js';
 import { EXIT, LeeboardError } from './errors.js';
-import { type LogEvent, type LogLine, logChange, readLogSince } from './log.js';
+import { type LogEvent, type LogLine, logChange, readLogSince, REVISION_FIELDS } from './log.js';
 import { type EntryAction, type PolicyAction, requirePermission } from './policy.js';
 import { resolveProject } from './projects.js';
 import { appendRevision, createEntryFile, deleteEntryFiles, findEntry, listEntries, scopeDir, withRevisionLock, writeEntry } from './store.js';
@@ -273,7 +273,12 @@ function reviseLocked(ctx: Ctx, store: StoreChange, idPrefix: string, input: Rev
   if (entry.blocks !== undefined) before.blocks = [...entry.blocks];
   checkFieldCredentials(before); // Never copy hand-edited secrets into the archive.
   assertNoCredentials({ updated: before.updated });
-  const fields = (['title', 'body', 'scope'] as const).filter((key) => candidate[key] !== entry[key]);
+  const fields = REVISION_FIELDS.filter((key) => {
+    if (key !== 'blocks') return candidate[key] !== entry[key];
+    const previous = entry.blocks ?? [];
+    const next = candidate.blocks ?? [];
+    return previous.length !== next.length || previous.some((tag, index) => tag !== next[index]);
+  });
   const stamp = timestamp(ctx.now);
   const offset = appendRevision(ctx.home, entry.id, {
     ts: stamp, harness: ctx.identity.harness, session: ctx.identity.session, before,

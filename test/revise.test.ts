@@ -65,7 +65,10 @@ describe('reviseEntry', () => {
     expect(readdirSync(scopeDir(ctx.home, 'global'))).toEqual([]);
     expect(readdirSync(scopeDir(ctx.home, result.scope))).toEqual([`${entry.id}.md`]);
     const lines = readLogSince(ctx.home, 0).lines;
-    expect(lines).toEqual([{ ts: result.updated, id: entry.id, kind, scope: 'project:alpha', event: 'revised', status: 'active', harness: 'pi', session: 'reviser', revision: { offset: 0, fields: ['title', 'body', 'scope'] } }]);
+    expect(lines).toEqual([{
+      ts: result.updated, id: entry.id, kind, scope: 'project:alpha', event: 'revised', status: 'active', harness: 'pi', session: 'reviser',
+      revision: { offset: 0, fields: ['title', 'body', 'scope', 'until', 'release', 'blocks', 'holder', 'to'] },
+    }]);
     expect(readRevision(ctx.home, entry.id, 0)).toEqual({
       ts: result.updated, harness: 'pi', session: 'reviser',
       before: { title: entry.title, body: entry.body, scope: entry.scope, updated: entry.updated, until: entry.until, release: entry.release, blocks: entry.blocks, holder: entry.holder, to: entry.to },
