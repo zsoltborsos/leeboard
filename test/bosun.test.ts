@@ -8,9 +8,10 @@ import { brief } from '../src/commands/brief.js';
 import { check } from '../src/commands/check.js';
 import type { Ctx } from '../src/context.js';
 import { type Entry, isActive, KINDS, STATUSES } from '../src/entry.js';
-import { readLogSince } from '../src/log.js';
+import { appendLog, readLogSince } from '../src/log.js';
 import { addProject } from '../src/projects.js';
 import { purgeEntries } from '../src/purge.js';
+import { run } from '../src/run.js';
 import { findEntry, initStore, listEntries, scopeDir, writeEntry } from '../src/store.js';
 import { sampleEntry, tempDir } from './helpers.js';
 
@@ -48,6 +49,48 @@ function snapshot(home: string): Record<string, string> {
 }
 
 const ids = (entries: { id: string }[]) => entries.map((entry) => entry.id);
+
+describe('Bosun quick-mode CLI', () => {
+  describe.each([
+    { name: 'implicit quick', mode: [] },
+    { name: 'explicit quick', mode: ['--quick'] },
+    { name: 'implicit quick dry-run', mode: ['--dry-run'] },
+    { name: 'explicit quick dry-run', mode: ['--quick', '--dry-run'] },
+  ])('$name', ({ mode }) => {
+    it.each([
+      ['--runner', 'pi'], ['--runner', ''],
+      ['--model', 'test-model'], ['--model', ''],
+      ['--thinking', 'low'], ['--thinking', ''],
+      ['--timeout', '1'], ['--timeout', ''],
+      ['--memory-root', '.'], ['--memory-root', ''],
+      ['--if-changed', undefined],
+    ] as const)('refuses %s with value %j without changing the entry or log', async (flag, value) => {
+      const { home, ctx, put } = setup();
+      const ts = '2000-01-01T00:00:00Z';
+      const hold = put({ id: 'hold-lapsed-0001', kind: 'hold', created: ts, updated: ts, until: '2000-01-02' });
+      appendLog(home, {
+        ts, id: hold.id, kind: hold.kind, scope: hold.scope, status: hold.status,
+        event: 'created', harness: hold.author.harness, session: hold.author.session,
+      });
+      const paths = [join(scopeDir(home, hold.scope), `${hold.id}.md`), join(home, 'log.jsonl')];
+      const bytes = () => paths.map((path) => readFileSync(path));
+      const before = bytes();
+
+      const args = ['bosun', ...mode, flag, ...(value === undefined ? [] : [value])];
+      const env = { LEEBOARD_HOME: home, LEEBOARD_HARNESS: 'pi' };
+      const result = await run(args, env, ctx.cwd);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe('');
+      const applicableModes = flag === '--memory-root' || flag === '--if-changed'
+        ? ['--full'] : ['--full', '--review', '--apply-replies'];
+      expect(result.stderr.match(/--[\w-]+/g)).toEqual([flag, ...applicableModes]);
+      expect(bytes()).toEqual(before);
+
+      expect(await run(args, { ...env, LEEBOARD_HARNESS: 'invalid-harness' }, ctx.cwd)).toEqual(result);
+      expect(bytes()).toEqual(before);
+    });
+  });
+});
 
 describe('Bosun expiry', () => {
   it('expires active lapsed holds and handoffs in every scope, appends a section, and logs once each', () => {

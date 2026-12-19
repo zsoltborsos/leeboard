@@ -65,6 +65,11 @@ export async function bosunCommand(context: FullContext, flags: BosunFlags): Pro
     const { bosunFullCommand } = await import('./bosun-full.js');
     return bosunFullCommand(context, flags);
   }
+  for (const flag of ['runner', 'model', 'thinking', 'timeout'] as const) {
+    if (flags[flag] !== undefined) throw usageError(`--${flag} requires bosun --full, --review or --apply-replies`);
+  }
+  if (flags.memoryRoot !== undefined) throw usageError('--memory-root requires bosun --full');
+  if (flags.ifChanged) throw usageError('--if-changed requires bosun --full');
   const report = bosun(context.ctx(), { dryRun: flags.dryRun });
   return ok(flags.json ? jsonLine(report) : renderBosun(report));
 }
