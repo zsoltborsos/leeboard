@@ -175,7 +175,7 @@ still not recognized.
 shows purge refuses such an entry while an active entry cites it.
 
 ## KI-13 — One Bosun review test can time out under heavy load
-- **Status:** open
+- **Status:** fixed
 - **Severity:** low
 - **Discovered:** 2026-12-19
 - **Updated:** 2026-12-19
@@ -185,3 +185,6 @@ Both failures were in Helmraiser's full-suite checks, which ran while other runs
 same code passed the full suite on rerun each time. The test drives a fake runner that spawns
 the built CLI several times in one case, so it runs close to the default timeout. Likely fix: give that test an
 explicit longer timeout, or split it.
+
+**Resolution:** Bosun review and apply cases that spawn the built CLI multiple times now
+have explicit 30-second case timeouts. The global default and per-process timeouts are unchanged.

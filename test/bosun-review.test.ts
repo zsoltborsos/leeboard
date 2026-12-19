@@ -476,7 +476,7 @@ describe('lb bosun --review', () => {
     expect(readFileSync(join(dir, 'last-clean.json'), 'utf8')).toBe(pointer);
     expect(existsSync(join(dir, 'mirror.json'))).toBe(false);
     expect(w.run(reviewArgs).stdout).toBe('closed 0, decisions 0, request none\n');
-  });
+  }, 30_000);
 
   it.each([
     ['runner exit', { FAKE_RUNNER_EXIT: '2' }, noDecisions],
@@ -499,7 +499,7 @@ describe('lb bosun --review', () => {
     expect(JSON.parse(readFileSync(join(result.record.dir, 'run.json'), 'utf8'))).toEqual(result.record);
     expect(snapshot()).toEqual(before);
     expect(w.run(['review']).stdout).toContain('Still needs review');
-  });
+  }, 30_000);
 
   it('reports a stale finish as clean and tells the caller why it did not deliver', () => {
     const w = fakeCodex();
@@ -511,7 +511,7 @@ describe('lb bosun --review', () => {
     expect(w.run(reviewArgs).stdout).toContain('A newer review already delivered');
     expect(findEntry(w.home, requestId!)).toEqual(latest);
     expect(readReviewCursor(w.home)).toBe(10_000);
-  });
+  }, 30_000);
 
   it('reports a cursor write failure as unclean', () => {
     const w = fakeCodex();
@@ -546,7 +546,7 @@ describe('lb bosun --review', () => {
     expect(w.run([...reviewArgs, '--thinking', 'max']).stderr).toContain('not a codex level');
     expect(existsSync(w.runnerLog)).toBe(false);
     expect(existsSync(join(w.home, 'state', 'bosun'))).toBe(false);
-  });
+  }, 30_000);
 
   it('loads the review command only in the review branch of the built dispatch', () => {
     const dispatch = readFileSync(join(dirname(CLI), 'commands', 'bosun.js'), 'utf8');
@@ -641,7 +641,7 @@ describe('lb bosun --apply-replies', () => {
     expect(readFileSync(w.runnerLog, 'utf8').trimEnd().split('\n')).toHaveLength(1);
     expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toEqual({ requestId: id, cutoff: 0,
       lastAppliedReply: { timestamp: '2026-10-18T02:00:00Z', ordinal: 1 } });
-  });
+  }, 30_000);
 
   it('runs lb as Bosun, authorizes the cited revoke, writes a receipt and closes a complete request', () => {
     const w = fakeCodex();
@@ -656,7 +656,7 @@ describe('lb bosun --apply-replies', () => {
     expect(findEntry(w.home, rule.id)).toMatchObject({ status: 'revoked', body: expect.stringContaining(`bosun/${record.runId}`) });
     expect(findEntry(w.home, requestId)).toMatchObject({ status: 'done', body: expect.stringContaining(`All decisions applied for ${requestId}`) });
     expect(readReviewCursor(w.home)).toBe(120);
-  });
+  }, 30_000);
 
   it('consumes Applied. with a receipt but no confirmed application or closure', () => {
     const w = fakeCodex();
@@ -665,7 +665,7 @@ describe('lb bosun --apply-replies', () => {
     expect(findEntry(w.home, requestId)).toMatchObject({ status: 'active', body: expect.stringContaining('> Applied.') });
     expect(w.run(applyArgs).stdout).toBe('no new reply\n');
     expect(readFileSync(w.runnerLog, 'utf8').trimEnd().split('\n')).toHaveLength(1);
-  });
+  }, 30_000);
 
   it.each([
     ['runner exit', { FAKE_RUNNER_EXIT: '2' }, completeReport, []],
@@ -690,7 +690,7 @@ describe('lb bosun --apply-replies', () => {
     const retry = apply(w, completeReport);
     expect(retry).toMatchObject({ status: 0, record: { clean: true, requestId, requestChanged: true, applied: true, closed: true } });
     expect(retry.record.runId).not.toBe(first.record.runId);
-  });
+  }, 30_000);
 
   it('consumes a report with neither outcome as a request to rephrase', () => {
     const w = fakeCodex();
@@ -701,7 +701,7 @@ describe('lb bosun --apply-replies', () => {
       body: expect.stringMatching(/\nNothing was applied from this reply; please rephrase\.\n$/) });
     expect(findEntry(w.home, requestId).body).not.toContain('## Applied');
     expect(w.run(applyArgs).stdout).toBe('no new reply\n');
-  });
+  }, 30_000);
 
   it.each([false, true])('receipts stale replies without giving them to the agent (fresh reply: %s)', (fresh) => {
     const w = fakeCodex();
@@ -723,7 +723,7 @@ describe('lb bosun --apply-replies', () => {
       body: expect.stringContaining('## Unclear\n\n- Reply 2026-10-18T01:00:00Z (#1): the questions changed after this reply; please answer again') });
     expect(JSON.parse(readFileSync(w.pointer, 'utf8')).lastAppliedReply).toEqual({ timestamp: '2026-10-18T01:00:00Z', ordinal: fresh ? 2 : 1 });
     expect(w.run(applyArgs).stdout).toBe('no new reply\n');
-  });
+  }, 30_000);
 
   it('does not reuse a logged update for a copied heading after the actual reply was consumed', () => {
     const w = fakeCodex();
@@ -735,7 +735,7 @@ describe('lb bosun --apply-replies', () => {
     expect(w.run(applyArgs)).toMatchObject({ status: 0, stdout: 'no new reply\n' });
     expect(readFileSync(w.runnerLog, 'utf8').trimEnd().split('\n')).toHaveLength(1);
     expect(readFileSync(w.pointer, 'utf8')).toBe(before);
-  });
+  }, 30_000);
 
   it.each([
     ['oversized prompt', /the rendered prompt with kickoff is \d+ bytes; codex takes it as one argument \(limit 120000\)/],
@@ -807,7 +807,7 @@ describe('lb bosun --apply-replies', () => {
     expect(apply(w, completeReport)).toMatchObject({ status: 0, record: { clean: true, applied: true, closed: true } });
     expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toEqual({ requestId, cutoff: 120,
       lastAppliedReply: { timestamp: '2026-10-18T01:00:00Z', ordinal: 2 } });
-  });
+  }, 30_000);
 
   it('rejects incompatible options and validates runner options only when there is work', () => {
     const w = fakeCodex();
@@ -828,7 +828,7 @@ describe('lb bosun --apply-replies', () => {
     }
     expect(existsSync(w.runnerLog)).toBe(false);
     expect(readdirSync(dirname(w.pointer))).toEqual(['owner-review.json']);
-  });
+  }, 30_000);
 });
 
 describe('apply finish rechecks the snapshot', () => {
