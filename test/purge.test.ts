@@ -130,6 +130,20 @@ describe('purge command results', () => {
 });
 
 describe('lb purge <id>', () => {
+  it('rejects an empty id without changing the only entry or the change log', async () => {
+    const home = tempDir();
+    const id = await added(home, ['rule', '--title', 'Keep this entry', '--scope', 'global']);
+    const entry = entryPath(home, 'global', id);
+    const log = join(home, 'log.jsonl');
+    const entryBefore = readFileSync(entry);
+    const logBefore = readFileSync(log);
+
+    const result = await lb(home, ['purge', ''], { env: ME });
+    expect(result).toEqual({ code: 4, out: '', err: 'lb: an entry ID is required\n' });
+    expect(readFileSync(entry)).toEqual(entryBefore);
+    expect(readFileSync(log)).toEqual(logBefore);
+  });
+
   it('removes the entry file and its revisions, and logs one purged line', async () => {
     const home = tempDir();
     const id = await added(home, ['rule', '--title', 'Use the old tool', '--scope', 'global']);
