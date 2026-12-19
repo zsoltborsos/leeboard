@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-17 (main @ 42359b3)
+As of: 2026-12-19 (main @ fbc35f4)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -81,14 +81,16 @@ recheck on an idle machine (see `TASKS.md`).
   job runs it after the full pass when its runner and model are configured.
 - **Owner replies.** `lb bosun --apply-replies` applies the owner's replies to that request;
   a ten-minute user timer runs it, starting no agent unless a new reply is waiting and
-  giving up on a reply after three failed attempts. Bosun may revoke an owner's entry only
-  on the owner's reply to a decisions request that names it. Open issues: `docs/known-issues.md`.
+  giving up on a reply after three failed attempts. Only that reply run may revoke an owner's
+  entry, citing an open decisions request that names it and has the owner's reply. While a
+  reply waits, the nightly review keeps its new questions for a later night. Open issues: `docs/known-issues.md`.
 - **Harness integration.** Instructions plus the `memory` and `catchup` skills
   (`skills/`), and two Claude Code hooks documented in the README: a `compact`
   `SessionStart` re-brief and a `SubagentStart` brief injection. The `helmraiser` harness
   has the unattended-runner restrictions in `docs/design.md` section 4.2.
 - **Bosun.** The quick pass (`lb bosun`) and the full pass (`lb bosun --full`, through
-  `pi` or `claude -p`, with `--if-changed` to skip idle days) including the Claude memory
+  `pi` or `claude -p`, with `--if-changed` to skip idle days; an entry written while a pass runs still counts
+  as new for the next one) including the Claude memory
   mirror. `deploy/` has a systemd user timer that runs it daily and commits and pushes
   the store (`deploy/README.md`).
 - **Trials.** `scripts/bosun-trial.mjs` and the scorer `src/bosun/score.ts` compare
@@ -104,9 +106,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,952 tests pass, including identity/validation ordering and
+Build, typecheck and all 1,959 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,950 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(1,957 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two
