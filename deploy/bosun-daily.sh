@@ -10,26 +10,6 @@ store="${LEEBOARD_HOME:-$HOME/.leeboard}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lb=(node "$repo/dist/cli.js")
 
-# The service marks itself running under this lock in ExecStartPre. Block new
-# starts and wait for systemd to clean up any earlier check's runtime directory.
-reply_backstop() (
-  if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
-    wait_limit=$((35 * 60)) # reply service timeout
-    deadline=$((SECONDS + wait_limit))
-    exec 9>"$XDG_RUNTIME_DIR/leeboard-bosun-replies.lock" || exit $?
-    flock -w "$wait_limit" 9 || exit $?
-    while [ -e "$XDG_RUNTIME_DIR/leeboard-bosun-replies/running" ]; do
-      if (( SECONDS >= deadline )); then
-        echo 'Timed out waiting for the Bosun reply service' >&2
-        exit 1
-      fi
-      sleep 1
-    done
-  fi
-  "$repo/deploy/bosun-replies.sh" 9>&-
-  exit $?
-)
-
 status=0
 if [ -n "${LEEBOARD_BOSUN_MODEL:-}" ]; then
   "${lb[@]}" bosun --full --if-changed --runner "${LEEBOARD_BOSUN_RUNNER:-pi}" --model "$LEEBOARD_BOSUN_MODEL" \
@@ -41,7 +21,15 @@ fi
 if [ -n "${LEEBOARD_BOSUN_REVIEW_MODEL:-}" ]; then
   # Run directly so the backstop neither spends a service start nor loses the exit code.
   replies_status=0
-  reply_backstop >&2 || replies_status=$?
+  if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    flock -n -E 75 "$XDG_RUNTIME_DIR/leeboard-bosun-replies.lock" "$repo/deploy/bosun-replies.sh" >&2 || replies_status=$?
+    if [ "$replies_status" -eq 75 ]; then
+      echo 'Bosun reply check already running; skipping daily backstop.' >&2
+      replies_status=0
+    fi
+  else
+    "$repo/deploy/bosun-replies.sh" >&2 || replies_status=$?
+  fi
   if [ "$status" -eq 0 ]; then status=$replies_status; fi
 
   review=(bosun --review --json --timeout 30 --runner "${LEEBOARD_BOSUN_REVIEW_RUNNER:-pi}"

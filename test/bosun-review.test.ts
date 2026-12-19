@@ -1011,41 +1011,41 @@ describe('daily deployment', () => {
       '--model', 'separate review model', '--decisions-to', 'project:leeboard']);
   });
 
-  it.runIf(process.platform === 'linux')('waits for a path-triggered apply before running the independent backstop', async () => {
-    const { script, options, calls } = dailyFixture({ HOLD_APPLY: '1' });
-    const runtime = options.env.XDG_RUNTIME_DIR;
-    const expectLockHeld = () => expect(spawnSync('flock', ['-n', join(runtime, replyLock), 'true']).status).toBe(1);
+  it.runIf(process.platform === 'linux')('skips a busy backstop and reviews without waiting for the path-triggered check', async () => {
+    const { script, options, calls } = dailyFixture();
     const service = readFileSync(join(deploy, 'leeboard-bosun-replies.service.in'), 'utf8');
-    // Model systemd's RuntimeDirectory lifetime and execute the actual start guard.
-    const serviceDir = join(runtime, service.match(/^RuntimeDirectory=(.+)$/m)![1]!);
-    mkdirSync(serviceDir);
-    const pre = service.match(/^ExecStartPre=(.+)$/m)![1]!.split(' ').map((arg) => arg.replace('%t', runtime));
-    expect(spawnSync(pre[0]!, pre.slice(1), { ...options, timeout: 5_000 }).status).toBe(0);
-    const replies = spawn(replyScript, [], { ...options, stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
+    const [command, ...args] = service.match(/^ExecStart=(.+)$/m)![1]!.split(' ')
+      .map((arg) => arg.replace('%t', options.env.XDG_RUNTIME_DIR).replace('@REPO@', dirname(deploy)));
+    const replies = spawn(command!, args, { ...options, env: { ...options.env, HOLD_APPLY: '1' },
+      stdio: ['pipe', 'ignore', 'ignore'], timeout: 15_000 });
     const repliesDone = once(replies, 'close');
     try {
       await vi.waitFor(() => expect(calls()[0]?.args[2]).toBe('--apply-replies'), { timeout: 5_000 });
-      const backstop = spawn('bash', [script], { ...options, stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
-      const dailyDone = once(backstop, 'close');
-      try {
-        await vi.waitFor(expectLockHeld, { timeout: 5_000 });
-        expect(calls().map(({ args }) => args[2])).toEqual(['--apply-replies', '--full']);
-        replies.stdin.end();
-        expect(await repliesDone).toEqual([0, null]);
-        rmSync(serviceDir, { recursive: true });
-        await vi.waitFor(() => expect(calls()[2]?.args[2]).toBe('--apply-replies'), { timeout: 5_000 });
-        expectLockHeld(); // A new path activation cannot enter during the backstop either.
-      } finally {
-        rmSync(serviceDir, { recursive: true, force: true });
-        backstop.stdin.end();
-        await dailyDone;
-      }
-      expect(await dailyDone).toEqual([0, null]);
-      expect(calls().slice(0, 4).map(({ args }) => args[2])).toEqual(['--apply-replies', '--full', '--apply-replies', '--review']);
+      const result = spawnSync('bash', [script], { ...options, encoding: 'utf8', timeout: 5_000 });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toBe('Bosun reply check already running; skipping daily backstop.\n');
+      expect(replies.exitCode).toBeNull();
+      expect(calls().filter(({ program }) => program === 'node').map(({ args }) => args[2]))
+        .toEqual(['--apply-replies', '--full', '--review']);
     } finally {
       replies.stdin.end();
-      await repliesDone;
+      expect(await repliesDone).toEqual([0, null]);
     }
+  }, 30_000);
+
+  it.runIf(process.platform === 'linux')('holds the shared lock while the backstop applies replies', async () => {
+    const { script, options, calls } = dailyFixture({ HOLD_APPLY: '1' });
+    const daily = spawn('bash', [script], { ...options, stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
+    const dailyDone = once(daily, 'close');
+    try {
+      await vi.waitFor(() => expect(calls()[1]?.args[2]).toBe('--apply-replies'), { timeout: 5_000 });
+      expect(spawnSync('flock', ['-n', join(options.env.XDG_RUNTIME_DIR, replyLock), 'true'], { timeout: 5_000 }).status).toBe(1);
+    } finally {
+      daily.stdin.end();
+      await dailyDone;
+    }
+    expect(await dailyDone).toEqual([0, null]);
+    expect(calls().slice(0, 3).map(({ args }) => args[2])).toEqual(['--full', '--apply-replies', '--review']);
   }, 30_000);
 
   it('skips the reply backstop and review without a review model and still publishes the store', () => {
@@ -1125,14 +1125,15 @@ describe('reply path deployment', () => {
     writeFileSync(join(bin, 'systemctl'), `#!/bin/sh
 if [ "$*" = '--user disable --now leeboard-bosun-replies.timer' ]; then
   [ -e "$OLD_TIMER" ] || [ -L "$OLD_TIMER" ] || exit 1
+  if [ "$UNLINK_TIMER" = 1 ]; then rm -- "$OLD_TIMER" || exit 1; fi
 fi
 printf '%s\\n' "$*" >> "$CALLS_FILE"
 `, { mode: 0o755 });
-    const install = (store = '') => {
+    const install = (store = '', unlinkTimer = false) => {
       const result = spawnSync(join(deploy, 'install-units.sh'), {
         cwd: config, encoding: 'utf8', timeout: 5_000,
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: calls, XDG_CONFIG_HOME: config,
-          OLD_TIMER: oldTimer, LEEBOARD_HOME: store },
+          OLD_TIMER: oldTimer, UNLINK_TIMER: unlinkTimer ? '1' : '0', LEEBOARD_HOME: store },
       });
       expect(result.status, result.stderr).toBe(0);
       return readFileSync(calls, 'utf8');
@@ -1154,12 +1155,12 @@ printf '%s\\n' "$*" >> "$CALLS_FILE"
     const [, unitSettings, serviceSettings] = service.split(/^\[(?:Unit|Service)\]\n/m).map((part) => part.trim().split('\n'));
     for (const line of ['StartLimitBurst=4', 'StartLimitIntervalSec=2h']) expect(unitSettings).toContain(line);
     for (const line of ['Type=oneshot', 'Nice=19', 'IOSchedulingClass=idle', 'EnvironmentFile=-%h/.config/leeboard/bosun.env',
-      'RuntimeDirectory=leeboard-bosun-replies', `ExecStartPre=flock %t/${replyLock} touch %t/leeboard-bosun-replies/running`,
-      `ExecStart=${join(deploy, 'bosun-replies.sh')}`, 'TimeoutStartSec=35min', 'Restart=on-failure', 'RestartSec=10min']) {
+      `ExecStart=flock %t/${replyLock} ${replyScript}`, 'TimeoutStartSec=35min', 'Restart=on-failure', 'RestartSec=10min']) {
       expect(serviceSettings).toContain(line);
     }
+    expect(service).not.toMatch(/^(?:RuntimeDirectory|ExecStartPre)=/m);
     const dailyService = readFileSync(join(units, 'leeboard-bosun.service'), 'utf8');
-    expect(dailyService.split('\n')).toContain('TimeoutStartSec=140min');
+    expect(dailyService.split('\n')).toContain('TimeoutStartSec=105min');
   });
 
   it('renders a nonexistent relative store as an absolute watch path with literal special characters', () => {
@@ -1169,14 +1170,20 @@ printf '%s\\n' "$*" >> "$CALLS_FILE"
     expect(path.split('\n')).toContain(`PathChanged=${config}/custom store & | \\ %%h/state/bosun/reply-waiting.json`);
   });
 
-  it.each(['file', 'dangling symlink'])('disables the old timer %s before removing it and reloading', (kind) => {
-    const { units, oldTimer, install } = installer();
+  it.each(['file', 'dangling symlink', 'symlink removed by systemctl'])('disables the old timer (%s) before reloading', (kind) => {
+    const { config, units, oldTimer, install } = installer();
     mkdirSync(units, { recursive: true });
+    const target = join(config, 'linked.timer');
+    const removedOnDisable = kind === 'symlink removed by systemctl';
     if (kind === 'file') writeFileSync(oldTimer, '[Timer]\n');
-    else symlinkSync('missing.timer', oldTimer);
-    expect(install()).toBe('--user disable --now leeboard-bosun-replies.timer\n--user daemon-reload\n');
+    else {
+      if (removedOnDisable) writeFileSync(target, '[Timer]\n');
+      symlinkSync(target, oldTimer);
+    }
+    expect(install('', removedOnDisable)).toBe('--user disable --now leeboard-bosun-replies.timer\n--user daemon-reload\n');
     expect(readdirSync(units)).not.toContain('leeboard-bosun-replies.timer');
     expect(existsSync(join(units, 'leeboard-bosun-replies.path'))).toBe(true);
+    if (removedOnDisable) expect(existsSync(target)).toBe(true);
   });
 
   it('starts nothing when disabled and only the CLI when idle', () => {

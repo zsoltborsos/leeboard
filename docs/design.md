@@ -705,11 +705,10 @@ the reply service. With a review model configured, the daily job also runs
 of the marker, the path unit and the service's start limit. Its exit code counts
 toward the daily status, but failure does not stop review.
 
-The two checks must not send the same pending reply to agents concurrently. Before
-starting, the service takes a lock to mark itself running in its systemd runtime
-directory. The backstop holds the same lock while waiting for any earlier check's
-directory to disappear and while running the script. Systemd removes the directory
-when the service stops, even on failure.
+To avoid sending the same pending reply to agents concurrently, the service holds a
+lock in the user runtime directory while the script runs. With `XDG_RUNTIME_DIR` set,
+the backstop takes the same lock without waiting; if it is held, the backstop logs
+that it skipped and continues to review. Without a runtime directory, it runs directly.
 
 An idle check reads only `state/bosun/owner-review.json` and, if it names a valid id, that
 one global request. It does not recover unpointed requests, scan the store, read

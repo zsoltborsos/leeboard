@@ -20,7 +20,7 @@ sed "s|@STORE@|$store_replacement|g" "$repo/deploy/leeboard-bosun-replies.path.i
 old_timer="$units/leeboard-bosun-replies.timer"
 if [[ -e "$old_timer" || -L "$old_timer" ]]; then
   systemctl --user disable --now leeboard-bosun-replies.timer
-  rm -- "$old_timer"
+  rm -f -- "$old_timer"
 fi
 systemctl --user daemon-reload
 echo "installed leeboard-bosun and leeboard-bosun-replies units in $units"

@@ -24,9 +24,11 @@ for changes to this file, which stays on disk. A marker failure warns without un
 3. With a review model configured, the daily job runs `deploy/bosun-replies.sh`
    directly before review. This catches missed markers even if the path unit is off
    or the reply service has reached its start limit. The backstop consumes none of
-   the four allowed starts. If the checks overlap, the second waits for the first.
-   The backstop logs to the daily journal via stderr. If it fails, review still runs
-   and the script's exit code counts toward the daily status.
+   the four allowed starts. The checks share a lock in `$XDG_RUNTIME_DIR`: the service
+   waits for it, while the backstop skips successfully if the lock is held (and runs
+   directly if `$XDG_RUNTIME_DIR` is unset). The backstop logs to the daily journal
+   via stderr. If it fails, review still runs and the script's exit code counts
+   toward the daily status.
 4. `lb bosun --review --json --timeout 30` then uses the configured review runner,
    model, optional thinking level and required decisions target. It runs even
    when maintenance or reply application failed. Review JSON goes to the journal on
@@ -37,9 +39,9 @@ for changes to this file, which stays on disk. A marker failure warns without un
    after a failed pass, because the store is the record. The script then exits with the
    first nonzero pass status, or 0 if all passes succeeded.
 
-The daily service allows 140 minutes: up to 30 minutes each for full maintenance, reply
-application and review, up to 35 minutes to wait for an in-progress reply check, and
-15 minutes for startup, notification, and committing and pushing the store.
+The daily service allows 105 minutes: up to 30 minutes each for full maintenance, reply
+application and review, plus 15 minutes for startup, notification, and committing and
+pushing the store.
 Rerun `deploy/install-units.sh` after upgrading to install the updated services.
 Rebuild (`npm run build`) to change the code the next run loads from `dist/`.
 
