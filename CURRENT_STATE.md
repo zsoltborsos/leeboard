@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-19 (main @ 74aeffe)
+As of: 2026-12-19 (main @ 9e26519)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -39,9 +39,11 @@ recheck on an idle machine (see `TASKS.md`).
   `supersede` also refuses a replacement that is not active (exit 5).
   `lb --version` / `lb -v` prints the installed package version. Each command accepts
   only its own flags plus `--json`, `--help`, `--cwd` and the identity flags; any other
-  flag exits USAGE (`revise` refuses `--kind`, `--origin` and `--status` with its own message).
+  flag exits USAGE (`revise` refuses `--kind`, `--origin` and `--status` with its own message),
+  and so do surplus positional arguments to fixed-arity commands.
   `lb ack` and `lb close` take an optional `--note` recording the outcome. `lb review`
-  only shows the owner's digest; `--mark-seen` moves the owner's cursor.
+  only shows the owner's digest, including which hold conditions, expiry, holder or inbox target
+  a revision changed; `--mark-seen` moves the owner's cursor.
 - **Command modules.** Every command entry point owns its finished `RunResult` through
   a required flags-object interface. Context is concrete except where validation must
   precede identity resolution; creation aliases share one create command. `src/run.ts`
@@ -68,7 +70,7 @@ recheck on an idle machine (see `TASKS.md`).
   only, never `user-stated`.
 - **Delivery.** `brief` (a 12,000-character budget, with short ids; holds and the inbox are never trimmed), `delta` and `check` are on the hot
   path: no network, no LLM, only `git` as a subprocess. `check` exits 3 for a blocking
-  hold, and for an unparseable hold file in scope.
+  hold, for an unparseable hold file in scope, and for an in-scope entries directory it cannot read.
 - **Enforcement.** `lb guard <tag> -- <command>` runs a command only when no hold blocks
   its tag, and `lb hooks install` adds a Git pre-push hook that enforces push holds.
 - **Measurement.** `state/usage.jsonl` records brief, check, show and search calls with
@@ -109,9 +111,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,996 tests pass, including identity/validation ordering and
+Build, typecheck and all 2,084 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,994 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(2,082 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two
