@@ -164,7 +164,7 @@ export async function bosunFull(ctx: Ctx, options: FullOptions): Promise<FullRes
   // default one and nothing was mirrored yet (no Claude Code on this machine).
   const mirror = scanMirror(memoryRoot, readWatermark(ctx.home), { allowMissing });
   const dir = join(ctx.home, 'state', 'bosun', runId);
-  const promptFile = join(dir, 'prompt.md');
+  const promptFile = resolve(dir, 'prompt.md');
   const actor: Ctx = { ...ctx, identity: { harness: 'bosun', session: runId, origin: 'agent-inferred' } };
   const render = (quick: BosunReport) => renderPrompt(readFileSync(PROMPT_TEMPLATE, 'utf8'), {
     runId,

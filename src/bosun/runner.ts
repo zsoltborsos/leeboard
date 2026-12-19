@@ -96,17 +96,15 @@ const SPECS = {
           EXIT.USAGE,
         );
       }
-      // Resolve before changing cwd: Codex's -C and the agent's lb both need the same store.
-      const home = resolve(input.home);
       return {
         command: 'codex',
         args: [
           'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
-          '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-C', home, '-m', input.model,
+          '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-C', input.home, '-m', input.model,
           ...(input.thinking === undefined ? [] : ['-c', `model_reasoning_effort=${input.thinking}`]), prompt,
         ],
-        env: { ...env, LEEBOARD_HOME: home },
-        cwd: home,
+        env,
+        cwd: input.home,
       };
     },
     parse: parseCodex,
@@ -143,13 +141,15 @@ export function validateRunnerOptions(runner: string, model: string, thinking?: 
 /** The agent command line. The agent acts as harness `bosun` with the run id as its session. */
 export function buildInvocation(input: InvocationInput): Invocation {
   checkThinking(input.runner, input.thinking);
+  // The agent starts in the store, so its lb commands need an absolute LEEBOARD_HOME.
+  const home = resolve(input.home);
   const env: NodeJS.ProcessEnv = {
     ...input.env,
-    LEEBOARD_HOME: input.home,
+    LEEBOARD_HOME: home,
     LEEBOARD_HARNESS: 'bosun',
     LEEBOARD_SESSION: input.session,
   };
-  return SPECS[input.runner].invoke(input, env);
+  return SPECS[input.runner].invoke({ ...input, home }, env);
 }
 
 export interface Usage {

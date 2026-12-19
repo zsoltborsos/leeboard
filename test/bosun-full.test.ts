@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { readWatermark, writeWatermark } from '../src/bosun/mirror.js';
 import { KICKOFF } from '../src/bosun/runner.js';
 import { bosunFull, fullPassNeeded, renderFull } from '../src/commands/bosun-full.js';
@@ -336,6 +336,42 @@ describe('lb bosun --full', () => {
       expect(call.args.slice(call.args.indexOf('-C'), call.args.indexOf('-C') + 2)).toEqual(['-C', w.home]);
       expect(call.env.LEEBOARD_HOME).toBe(w.home);
       expect(findEntry(w.home, 'rule-stale-0001').status).toBe('revoked'); // the agent's lb uses the same store
+    });
+
+    it.each(['pi', 'claude'])('keeps the %s full pass in the selected store when LEEBOARD_HOME is relative', (runner) => {
+      const title = 'Written by the fake agent';
+      const w = world({ script: [{ args: ['add', 'rule', '--scope', 'global', '--title', title] }] });
+      const cwd = dirname(w.home);
+      const args = ['bosun', '--full', '--json', '--runner', runner, '--model', 'fake', '--memory-root', w.memory];
+      const result = spawnSync(process.execPath, [CLI, ...args], {
+        cwd, env: { ...w.env, LEEBOARD_HOME: `./${basename(w.home)}` }, encoding: 'utf8',
+      });
+      expect(result).toMatchObject({ status: 0, stderr: '' });
+      const { clean, dir, runId } = JSON.parse(result.stdout);
+      expect(clean).toBe(true);
+      expect(existsSync(join(w.home, basename(w.home)))).toBe(false);
+
+      const writes = readLogSince(w.home, 0).lines.filter((line) => line.event === 'created');
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toMatchObject({ harness: 'bosun', session: runId });
+      expect(findEntry(w.home, writes[0].id).title).toBe(title);
+
+      const calls = w.calls();
+      expect(calls).toHaveLength(1);
+      const [call] = calls;
+      expect(call).toMatchObject({
+        runner, cwd: w.home,
+        env: { LEEBOARD_HOME: w.home, LEEBOARD_HARNESS: 'bosun', LEEBOARD_SESSION: runId },
+      });
+      const runDir = resolve(cwd, dir);
+      expect(runDir).toBe(join(w.home, 'state', 'bosun', runId));
+      expect(findEntry(w.home, 'hold-lapsed-0002').status).toBe('expired');
+      const prompt = readFileSync(join(runDir, 'prompt.md'), 'utf8');
+      expect(prompt).toContain('## Expired\n- [hold-lapsed-0002] Lapsed');
+      const promptFlag = call.args.indexOf('--append-system-prompt');
+      expect(promptFlag).toBeGreaterThanOrEqual(0);
+      const arg = call.args[promptFlag + 1];
+      expect(runner === 'pi' ? readFileSync(resolve(call.cwd, arg), 'utf8') : arg).toBe(prompt);
     });
 
     it.each(['error', 'turn.failed'])('keeps the Codex report but not the new watermark on %s with exit 0', async (type) => {
