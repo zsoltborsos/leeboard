@@ -1,11 +1,14 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ctx } from './context.js';
-import { type Entry, type Kind, type Status, timestamp } from './entry.js';
+import { type Entry, KINDS, type Kind, STATUSES, type Status, timestamp } from './entry.js';
 import { readEntry, writeFileAtomic } from './store.js';
 
+const LOG_EVENTS = ['created', 'updated', 'status', 'revised', 'purged'] as const;
+const REVISION_FIELDS = ['title', 'body', 'scope'] as const;
+
 /** `purged` is the last line for an id: its entry file and revision history are gone. */
-export type LogEvent = 'created' | 'updated' | 'status' | 'revised' | 'purged';
+export type LogEvent = (typeof LOG_EVENTS)[number];
 
 /** One change. No bodies: the log stays small and every line stays under 4 KB. */
 export interface LogLine {
@@ -17,7 +20,7 @@ export interface LogLine {
   status: Status;
   harness: string | null;
   session: string | null;
-  revision?: { offset: number; fields: ('title' | 'body' | 'scope')[] };
+  revision?: { offset: number; fields: (typeof REVISION_FIELDS)[number][] };
 }
 
 /** Reserved session shape for the deterministic writer, not the review agent. */
@@ -61,9 +64,26 @@ export function logSize(home: string): number {
   }
 }
 
+function isLogLine(value: unknown): value is LogLine {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const { ts, id, kind, scope, event, status, harness, session, revision } = value as Record<string, unknown>;
+  if (typeof ts !== 'string' || typeof id !== 'string' || typeof scope !== 'string' ||
+    !KINDS.some((allowed) => allowed === kind) ||
+    !LOG_EVENTS.some((allowed) => allowed === event) ||
+    !STATUSES.some((allowed) => allowed === status) ||
+    !(harness === null || typeof harness === 'string') ||
+    !(session === null || typeof session === 'string')) return false;
+
+  if (revision === undefined) return true;
+  if (typeof revision !== 'object' || revision === null || Array.isArray(revision)) return false;
+  const { offset, fields } = revision as Record<string, unknown>;
+  return typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 &&
+    Array.isArray(fields) && fields.every((field) => REVISION_FIELDS.some((allowed) => allowed === field));
+}
+
 /**
- * Complete lines from byte `offset` to the end of the log. `end` is the offset
- * to resume from: a partially written trailing line is left for the next read.
+ * Complete, valid records from byte `offset` to the end of the log. `end` counts
+ * skipped corrupt lines but leaves a partially written trailing line for the next read.
  */
 export function readLogSince(home: string, offset: number): { lines: LogLine[]; end: number } {
   let fd: number;
@@ -81,11 +101,13 @@ export function readLogSince(home: string, offset: number): { lines: LogLine[]; 
     const lines: LogLine[] = [];
     for (const text of complete.toString('utf8').split('\n')) {
       if (text === '') continue;
+      let value: unknown;
       try {
-        lines.push(JSON.parse(text) as LogLine);
+        value = JSON.parse(text);
       } catch {
-        // a corrupt line must not hide the rest of the log
+        continue;
       }
+      if (isLogLine(value)) lines.push(value);
     }
     return { lines, end: offset + complete.length };
   } finally {

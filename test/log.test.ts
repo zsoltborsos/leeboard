@@ -77,12 +77,38 @@ describe('change log', () => {
     expect(readLogSince(home, first.end).lines.map((l) => l.id)).toEqual(['rule-b-0002']);
   });
 
-  it('skips corrupt lines', () => {
+  it('skips corrupt lines and resumes once the trailing line is complete', () => {
     const home = tempDir();
-    appendLog(home, line('rule-a-0001'));
-    appendFileSync(join(home, 'log.jsonl'), 'not json\n');
-    appendLog(home, line('rule-b-0002'));
-    expect(readLogSince(home, 0).lines.map((l) => l.id)).toEqual(['rule-a-0001', 'rule-b-0002']);
+    const path = join(home, 'log.jsonl');
+    const created = line('rule-a-0001', { harness: null, session: null });
+    const updated = line('rule-b-0002', { event: 'updated', harness: 'legacy-client', session: 'séssion' });
+    const legacy = line('rule-c-0003', { event: 'revised' });
+    const revised = line('rule-d-0004', { event: 'revised', revision: { offset: 0, fields: ['body'] } });
+    const complete = [
+      JSON.stringify(created),
+      'not json',
+      JSON.stringify(null),
+      JSON.stringify([]),
+      JSON.stringify({ ...created, session: undefined }),
+      JSON.stringify({ ...created, event: 'unknown' }),
+      JSON.stringify({ ...revised, revision: { offset: 0, fields: ['unknown'] } }),
+      JSON.stringify(updated),
+      JSON.stringify(legacy),
+      JSON.stringify(revised),
+      '',
+    ].join('\n');
+    const tail = line('rule-e-0005', { session: '日本' });
+    const tailText = JSON.stringify(tail);
+    appendFileSync(path, complete + tailText);
+
+    const { lines, end } = readLogSince(home, 0);
+    expect(lines).toEqual([created, updated, legacy, revised]);
+    expect(end).toBe(Buffer.byteLength(complete));
+
+    appendFileSync(path, '\n');
+    const finalEnd = Buffer.byteLength(complete + tailText + '\n');
+    expect(readLogSince(home, end)).toEqual({ lines: [tail], end: finalEnd });
+    expect(readLogSince(home, finalEnd)).toEqual({ lines: [], end: finalEnd });
   });
 
   it('treats an offset beyond the end of the log as "nothing new"', () => {
