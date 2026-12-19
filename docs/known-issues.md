@@ -3,16 +3,21 @@
 
 Every issue found, kept after it is fixed.
 
-## KI-1 — A reply check that fails before its agent starts is not counted toward the retry cap
-- **Status:** open
+## KI-1 — A reply check that failed before its agent started was not counted toward the retry cap
+- **Status:** fixed
 - **Severity:** low
 - **Discovered:** 2026-12-17
-- **Updated:** 2026-12-17
-- **Summary:** If `lb bosun --apply-replies` fails while building its prompt or starting the runner, the failure is not counted, so the three-attempt cap and its alert never trigger.
+- **Updated:** 2026-12-19
+- **Summary:** If `lb bosun --apply-replies` failed while building its prompt or starting the runner, the failure was not counted, so the three-attempt cap and its alert never triggered.
 
-No agent starts in this case, so each ten-minute tick stays cheap, but the failure shows only
-in the service's journal. Example: an entry the questions cite is large enough to push the
+No agent started in this case, so each ten-minute tick stayed cheap, but the failure appeared
+only in the service's journal. For example, an entry cited by the questions could push the
 prompt past the runner's 120,000-byte argument limit.
+
+**Resolution:** Thrown prompt-preparation and runner-startup errors now count against the
+confirmed reply batch without consuming it. Invalid runner flags do not count. After three
+failures the fourth check skips with `notify: true`, and later checks skip with `notify: false`.
+`test/bosun-review.test.ts` covers both startup failures and the one-shot notification.
 
 ## KI-2 — A decisions question that cites its own request shows the agent consumed replies
 - **Status:** fixed
