@@ -14,6 +14,7 @@ export type PolicyAction =
 const OWNER_ONLY_HARNESS_DENY: readonly Harness[] = ['bosun', 'helmraiser', 'external'];
 const UNATTENDED_RUNNERS: readonly Harness[] = ['helmraiser'];
 const OWNER_REVIEW: readonly string[] = ['claude-code', 'pi', 'funkyoctopus', 'user'];
+const APPLY_SESSION = /^apply-\d{8}T\d{6}Z-[0-9a-f]{8}(?:-finish)?$/;
 
 interface RevokeEvidence {
   reason: string;
@@ -33,9 +34,10 @@ function citesOwnerReply(evidence: RevokeEvidence, targetId: string): boolean {
 
 /**
  * Helmraiser may not create or touch holds or grants, and may only revoke, supersede or
- * revise entries written by its own non-null session. Bosun needs a cited request with
- * a logged owner reply to revoke user-stated entries. An external author (a tool writing for an outside person) may only create
- * requests, never user-stated. Bosun, Helmraiser and external authors may not purge
+ * revise entries written by its own non-null session. Only a Bosun apply run can revoke
+ * user-stated entries, and it needs a cited request with a logged owner reply. An external
+ * author (a tool writing for an outside person) may only create requests, never user-stated.
+ * Bosun, Helmraiser and external authors may not purge
  * entries, remove projects or rename projects.
  * Callers still validate applicability and perform changes.
  */
@@ -65,7 +67,8 @@ export function requirePermission(identity: Author, request: PolicyAction, revok
     return;
   }
   if (identity.harness === 'bosun' && action === 'revoke' && entry.author.origin === 'user-stated') {
-    if (revokeEvidence && citesOwnerReply(revokeEvidence, entry.id)) return;
+    if (identity.session !== null && APPLY_SESSION.test(identity.session)
+      && revokeEvidence && citesOwnerReply(revokeEvidence, entry.id)) return;
     throw new LeeboardError(
       `cannot revoke ${entry.id}: Bosun may not revoke a user-stated entry; supersede it or flag it in the report`,
       EXIT.NOT_PERMITTED,

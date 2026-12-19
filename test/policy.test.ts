@@ -176,19 +176,42 @@ it.each<{ harness: Harness | null; expected: boolean }>([
   expect(showsOwnerReview(identity)).toBe(expected);
 });
 
+const applySession = 'apply-20261018T013000Z-abcdef12';
+
 function revokeWorld() {
   const home = tempDir();
   const owner: Ctx = {
     home, cwd: tempDir(), now: new Date('2026-10-18T01:00:00Z'),
     identity: { harness: 'pi', session: null, origin: 'user-stated' },
   };
-  const bosun: Ctx = { ...owner, identity: { harness: 'bosun', session: 'apply-1', origin: 'agent-inferred' } };
+  const bosun: Ctx = { ...owner, identity: { harness: 'bosun', session: applySession, origin: 'agent-inferred' } };
+  const review: Ctx = { ...bosun, identity: { ...bosun.identity, session: 'review-20261018T010000Z-abcdef12-finish' } };
   const rule = createEntry(owner, { kind: 'rule', title: 'Protected rule', scope: 'global' });
-  const request = (actor: Ctx = bosun, tail = '') => createEntry(actor, {
+  const request = (actor: Ctx = review, tail = '') => createEntry(actor, {
     kind: 'request', scope: 'global', title: 'Decisions', to: 'any', body: `- Drop ${rule.id}?\n\n${tail}`,
   });
   return { owner, bosun, rule, request };
 }
+
+function expectRevokeRefused(actor: Ctx, ruleId: string, requestId: string): void {
+  const paths = [join(actor.home, 'global', 'entries', `${ruleId}.md`), join(actor.home, 'log.jsonl')];
+  const snapshot = () => paths.map((path) => readFileSync(path));
+  const before = snapshot();
+  expect(() => revokeEntry(actor, ruleId, `See [${requestId}].`)).toThrow(expect.objectContaining({
+    exitCode: 6,
+    message: `cannot revoke ${ruleId}: Bosun may not revoke a user-stated entry; supersede it or flag it in the report`,
+  }));
+  expect(snapshot()).toEqual(before);
+}
+
+it.each(['bosun-20261018T013000Z', 'review-20261018T020000Z-abcdef12', 'apply-x', null])(
+  'refuses a cited logged owner reply from Bosun session %s', (session) => {
+    const { owner, bosun, rule, request } = revokeWorld();
+    const { id } = request();
+    replyToRequest(owner, id, 'Drop the rule.');
+    expectRevokeRefused({ ...bosun, identity: { ...bosun.identity, session } }, rule.id, id);
+  },
+);
 
 it.each([false, true])('allows a cited logged owner reply (request closed: %s)', (closed) => {
   const { owner, bosun, rule, request } = revokeWorld();
