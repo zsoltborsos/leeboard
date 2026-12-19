@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-19 (main @ eabcf08)
+As of: 2026-12-19 (main @ 74aeffe)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -80,8 +80,11 @@ recheck on an idle machine (see `TASKS.md`).
   handoffs, and keeps at most five owner questions in one decisions request. The daily
   job runs it after the full pass when its runner and model are configured.
 - **Owner replies.** `lb bosun --apply-replies` applies the owner's replies to that request;
-  a ten-minute user timer runs it, starting no agent unless a new reply is waiting and
-  giving up on a reply after three failed attempts. Only that reply run may revoke an owner's
+  `lb reply` to that request writes a marker that a systemd path unit watches, so the check
+  starts when the owner replies, not on a timer. A failed check is retried ten minutes later,
+  and the daily job runs one check before the review as a backstop. It starts no agent unless
+  a new reply is waiting, and gives up on a reply after three failed attempts, including
+  failures before the agent starts. Only that reply run may revoke an owner's
   entry, citing an open decisions request that names it and has the owner's reply. While a
   reply waits, the nightly review keeps its new questions for a later night. Open issues: `docs/known-issues.md`.
 - **Harness integration.** Instructions plus the `memory` and `catchup` skills
@@ -106,9 +109,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,972 tests pass, including identity/validation ordering and
+Build, typecheck and all 1,996 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,970 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(1,994 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Daily Bosun pass (run by leeboard-bosun.timer), then commit and push the store so each
-# day's changes are one reviewable commit.
+# Daily Bosun pass (run by leeboard-bosun.timer), then commit and push the store. A reply
+# applied by the backstop is committed separately, before the daily commit.
 #
 # The full and owner-review passes are configured independently in bosun.env.
 # Without a full-pass model, run quick maintenance before any owner review.
