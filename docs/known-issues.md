@@ -15,15 +15,20 @@ in the service's journal. Example: an entry the questions cite is large enough t
 prompt past the runner's 120,000-byte argument limit.
 
 ## KI-2 — A decisions question that cites its own request shows the agent consumed replies
-- **Status:** open
+- **Status:** fixed
 - **Severity:** low
 - **Discovered:** 2026-12-17
-- **Updated:** 2026-12-17
+- **Updated:** 2026-12-19
 
 The apply prompt includes the full text of every entry the questions name. If a question
 names the decisions request itself, the prompt carries that request's whole body, including
 replies already applied or marked stale. Questions normally cite the entries being decided,
 not the request.
+
+**Resolution:** When a question resolves to the decisions request itself, by id or title, the
+prompt shows a fixed note pointing to the request summary instead of the request's body.
+Other entries a question names keep their full text. `test/bosun-apply-prompt.test.ts`
+covers both.
 
 ## KI-3 — A manual reply check past the retry cap uses up the one-time alert
 - **Status:** open

@@ -7,15 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T16 Keep consumed replies out of self-cited Bosun apply prompts
-- Status: doing
-- Updated: 2026-12-19
-- Summary: Fix KI-2: when a question names the decisions request itself, point to the request summary instead of serializing its body.
-
-**Evidence:** KI-2 in `docs/known-issues.md`. Helmraiser task `bosun-apply-omit-self-cited-reply-history` (from a scout draft).
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T17 Give every entry id a slug
 - Status: doing
 - Updated: 2026-12-19
