@@ -162,6 +162,30 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   project: ['path', 'remote'],
 };
 
+const MAX_POSITIONALS = new Map<string, number>([
+  ['init', 0],
+  ['hold', 0],
+  ['grant', 0],
+  ['handoff', 0],
+  ['request', 0],
+  ['list', 0],
+  ['brief', 0],
+  ['delta', 0],
+  ['review', 0],
+  ['check', 0],
+  ['usage', 0],
+  ['bosun', 0],
+  ['add', 1],
+  ['revise', 1],
+  ['release', 1],
+  ['ack', 1],
+  ['close', 1],
+  ['reply', 1],
+  ['revoke', 1],
+  ['supersede', 1],
+  ['show', 1],
+]);
+
 function requireFlagsApply(command: string, values: Record<string, unknown>): void {
   const accepted = COMMAND_FLAGS[command];
   if (!accepted) return; // An unknown command is reported by dispatch.
@@ -194,6 +218,10 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
   const [command, ...args] = positionals;
   if (!command) throw usageError('no command given (try --help)');
   requireFlagsApply(command, values);
+  const max = MAX_POSITIONALS.get(command);
+  if (max !== undefined && args.length > max) {
+    throw usageError(`too many positional arguments for 'lb ${command}' (expected at most ${max})`);
+  }
 
   const home = resolveHome(env);
   const readCtx: ReadCtx = { home, now: new Date() };

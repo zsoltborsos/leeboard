@@ -173,6 +173,36 @@ describe('exit codes and errors', () => {
     expect(readdirSync(home)).toEqual([]);
   });
 
+  it.each([
+    ['init', ['extra'], 0],
+    ['hold', ['extra'], 0],
+    ['grant', ['extra'], 0],
+    ['handoff', ['extra'], 0],
+    ['request', ['extra'], 0],
+    ['list', ['extra'], 0],
+    ['brief', ['extra'], 0],
+    ['delta', ['extra'], 0],
+    ['review', ['--mark-seen', 'extra', '--json'], 0],
+    ['check', ['--blocks', 'deploy', 'extra'], 0],
+    ['usage', ['extra'], 0],
+    ['bosun', ['extra'], 0],
+    ['add', ['rule', 'extra'], 1],
+    ['revise', ['sample-id', 'extra'], 1],
+    ['release', ['sample-id', 'extra'], 1],
+    ['ack', ['sample-id', 'extra'], 1],
+    ['close', ['sample-id', 'extra'], 1],
+    ['reply', ['sample-id', 'extra'], 1],
+    ['revoke', ['sample-id', 'extra'], 1],
+    ['supersede', ['sample-id', 'extra'], 1],
+    ['show', ['sample-id', '--', 'extra'], 1],
+  ])('rejects surplus %s arguments before identity or store access', async (command, args, max) => {
+    const home = join(tempDir('lb-parent-'), 'store');
+    expect(await lb(home, [command, '--harness', 'invalid', ...args])).toEqual({
+      code: 1, out: '', err: `lb: too many positional arguments for 'lb ${command}' (expected at most ${max})\n`,
+    });
+    expect(existsSync(home)).toBe(false);
+  });
+
   it('accepts identity, --cwd and --json on every command', async () => {
     const home = tempDir('lb-home-');
     for (const args of [['brief'], ['delta'], ['list'], ['check', '--blocks', 'deploy'], ['review'], ['usage'], ['project', 'list']]) {
