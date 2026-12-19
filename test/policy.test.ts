@@ -213,14 +213,22 @@ it.each(['bosun-20261018T013000Z', 'review-20261018T020000Z-abcdef12', 'apply-x'
   },
 );
 
-it.each([false, true])('allows a cited logged owner reply (request closed: %s)', (closed) => {
+it.each([applySession, `${applySession}-finish`])('allows a cited logged owner reply on an open request from session %s', (session) => {
   const { owner, bosun, rule, request } = revokeWorld();
   const { id } = request();
   replyToRequest(owner, id, 'Drop the rule.\n\n## Explanation\nIt no longer applies.');
-  if (closed) closeRequest(owner, id, 'Handled');
-  expect(revokeEntry(bosun, rule.id, `See [${id}].`)).toMatchObject({
+  const actor = { ...bosun, identity: { ...bosun.identity, session } };
+  expect(revokeEntry(actor, rule.id, `See [${id}].`)).toMatchObject({
     status: 'revoked', body: expect.stringContaining(`See [${id}].`),
   });
+});
+
+it('refuses a cited logged owner reply on a closed request', () => {
+  const { owner, bosun, rule, request } = revokeWorld();
+  const { id } = request();
+  replyToRequest(owner, id, 'Drop the rule.');
+  closeRequest(owner, id, 'Handled');
+  expectRevokeRefused(bosun, rule.id, id);
 });
 
 it('refuses revokes without an exact Bosun request citation and a logged owner reply', () => {

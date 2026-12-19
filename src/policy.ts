@@ -25,7 +25,7 @@ interface RevokeEvidence {
 function citesOwnerReply(evidence: RevokeEvidence, targetId: string): boolean {
   return requestIdsIn(evidence.reason).some((id) => {
     const entry = evidence.findExact(id);
-    if (entry?.kind !== 'request' || entry.author.harness !== 'bosun') return false;
+    if (entry?.kind !== 'request' || entry.status !== 'active' || entry.author.harness !== 'bosun') return false;
     const { decisions, replies } = parseRequestReplies(entry.body);
     return decisionEntryIds(decisions).includes(targetId)
       && loggedReplies(evidence.logLines(), id, replies.filter(showsOwnerReview)).some(({ stale }) => !stale);
@@ -35,10 +35,10 @@ function citesOwnerReply(evidence: RevokeEvidence, targetId: string): boolean {
 /**
  * Helmraiser may not create or touch holds or grants, and may only revoke, supersede or
  * revise entries written by its own non-null session. Only a Bosun apply run can revoke
- * user-stated entries, and it needs a cited request with a logged owner reply. An external
- * author (a tool writing for an outside person) may only create requests, never user-stated.
- * Bosun, Helmraiser and external authors may not purge
- * entries, remove projects or rename projects.
+ * user-stated entries, and it needs a cited active request with a logged owner reply.
+ * An external author (a tool writing for an outside person) may only create requests,
+ * never user-stated. Bosun, Helmraiser and external authors may not purge entries,
+ * remove projects or rename projects.
  * Callers still validate applicability and perform changes.
  */
 export function requirePermission(identity: Author, request: PolicyAction, revokeEvidence?: RevokeEvidence): void {
