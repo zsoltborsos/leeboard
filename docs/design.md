@@ -195,16 +195,18 @@ agents that write freely still never delete.
 |---|---|
 | Unattended runner (`helmraiser`) | Cannot purge, remove projects or rename projects (exit 6). Cannot create a hold or grant (exit 6). Cannot release, revoke, supersede or revise a hold or grant. May revoke, supersede or revise another entry only if its own session wrote it. May write handoffs and requests, ack, reply and close. |
 | External author (`external`) | A tool writing for an outside person, such as a job that turns web-form submissions into requests. May create requests and nothing else: no other kind, no lifecycle action, no purge or project change (exit 6). Its origin can never be `user-stated` (exit 6), so an outsider's words never win a conflict. Use a stable `--session` key (for example `site:<project>#<n>`) so `lb list --harness external --session <key>` finds what it already wrote. |
-| Bosun | Cannot revoke a `user-stated` entry (exit 6) unless it cites a Bosun request whose decisions name the entry and whose logged owner reply followed the last revision. It may revise or supersede one while preserving the owner's meaning, or flag it in its report. Cannot purge, remove projects or rename projects (exit 6). |
+| Bosun | Cannot revoke a `user-stated` entry (exit 6) unless an apply run cites an active Bosun request whose decisions name the entry and whose logged owner reply followed the last revision. It may revise or supersede one while preserving the owner's meaning, or flag it in its report. Cannot purge, remove projects or rename projects (exit 6). |
 | Everyone else | None beyond the entry's own state (section 4.1). |
 
 Supersede judges permission on the old entry only. The replacement must be active; its
 author, session and kind are not judged, so a worker may retire its own entry into one
 another session wrote.
 
-For the Bosun revoke exception, `--reason` must contain the full, exact request id
-as a token, not an abbreviation. The request must be authored by `bosun`; it can
-already be closed. Its decisions text must contain the revoked entry's full id.
+Only `lb bosun --apply-replies` qualifies for the Bosun revoke exception. The
+acting session must match `apply-<YYYYMMDDTHHMMSSZ>-<8 hex>`, optionally followed
+by `-finish`. The `--reason` must contain the full, exact request id as a token,
+not an abbreviation. The request must be active and authored by `bosun`, and its
+decisions text must contain the revoked entry's full id.
 An attributed reply from `claude-code`, `pi`, `funkyoctopus` or `user` must have
 a matching request `updated` event with the same timestamp, harness and session.
 No `revised` event for that request may follow that update in the log. Quoted,

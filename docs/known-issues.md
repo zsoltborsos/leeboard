@@ -99,10 +99,10 @@ routes, nor that `brief` and `review` are now loaded on demand. `decisionEvidenc
 phrasing ("keep or drop … rule?"), instead of relying on the full ids the questions cite.
 
 ## KI-9 — Any Bosun pass can use an owner reply to revoke an entry, whatever the reply said
-- **Status:** open
+- **Status:** fixed
 - **Severity:** medium
 - **Discovered:** 2026-12-17
-- **Updated:** 2026-12-17
+- **Updated:** 2026-12-19
 - **Summary:** The revoke exception checks that the cited decisions request names the entry and has a current owner reply, but not that the reply asked for the revoke, nor that the reply pass is the one revoking.
 
 `citesOwnerReply` in `src/policy.ts` accepts any logged, non-stale owner reply on a

@@ -326,9 +326,9 @@ Agents write freely, so something has to keep the store small and consistent.
   new Claude Code memory notes into entries, merges duplicates, resolves clear
   contradictions, fixes titles and scopes, and retires entries that fail the admission
   test, and writes a report listing everything it changed or left in doubt. Its prompt
-  tells it to use `lb`. Bosun cannot purge entries, and a revoke of a `user-stated`
-  entry must cite a Bosun decisions request that names the entry by full id and
-  has a logged owner reply after its last revision.
+  tells it to use `lb`. Bosun cannot purge entries. Only `lb bosun --apply-replies`
+  may revoke a `user-stated` entry, and it must cite an active Bosun decisions request
+  that names the entry by full id and has a logged owner reply after its last revision.
   The agent has a real shell, so use a runner and model you trust
   ([SECURITY.md](SECURITY.md)). `--if-changed` skips the agent when nothing is new.
 - `lb bosun --review` checks the owner's backlog and closes only work it can verify
