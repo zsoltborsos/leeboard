@@ -700,11 +700,16 @@ logged reply timestamp. The marker stays on disk and is rewritten on every quali
 reply. If signaling fails, `lb` warns on stderr without undoing the reply or changing
 its output or exit status. A low-priority systemd user path unit watches for changes
 and starts `lb bosun --apply-replies --runner <pi|claude|codex> --model <id>` via
-the reply service. When a review model is configured, the daily job starts and waits
-for the same service before owner review, even if the marker was missed or the path
-unit is disabled. If the service is already running, the daily job joins that
-activation rather than launching another apply run. A failed backstop check
-contributes to the daily exit status but does not stop review.
+the reply service. With a review model configured, the daily job also runs
+`deploy/bosun-replies.sh` directly before owner review. This backstop is independent
+of the marker, the path unit and the service's start limit. Its exit code counts
+toward the daily status, but failure does not stop review.
+
+The two checks must not send the same pending reply to agents concurrently. Before
+starting, the service takes a lock to mark itself running in its systemd runtime
+directory. The backstop holds the same lock while waiting for any earlier check's
+directory to disappear and while running the script. Systemd removes the directory
+when the service stops, even on failure.
 
 An idle check reads only `state/bosun/owner-review.json` and, if it names a valid id, that
 one global request. It does not recover unpointed requests, scan the store, read

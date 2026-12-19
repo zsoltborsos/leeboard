@@ -21,11 +21,12 @@ for changes to this file, which stays on disk. A marker failure warns without un
    entry since the last clean pass; otherwise only the deterministic quick pass runs.
 2. With no full-pass model configured, `lb bosun`: deterministic quick maintenance
    that expires lapsed entries and reports problems without an LLM.
-3. With a review model configured, the daily job starts and waits for
-   `leeboard-bosun-replies.service` before review, even if a marker was missed or the
-   path unit is disabled. Both jobs use the same service, so if a path-triggered check
-   is already running, the daily job waits for it instead of starting a second check.
-   The service logs its output in its own journal. If the check fails, review still runs.
+3. With a review model configured, the daily job runs `deploy/bosun-replies.sh`
+   directly before review. This catches missed markers even if the path unit is off
+   or the reply service has reached its start limit. The backstop consumes none of
+   the four allowed starts. If the checks overlap, the second waits for the first.
+   The backstop logs to the daily journal via stderr. If it fails, review still runs
+   and the script's exit code counts toward the daily status.
 4. `lb bosun --review --json --timeout 30` then uses the configured review runner,
    model, optional thinking level and required decisions target. It runs even
    when maintenance or reply application failed. Review JSON goes to the journal on
@@ -36,9 +37,10 @@ for changes to this file, which stays on disk. A marker failure warns without un
    after a failed pass, because the store is the record. The script then exits with the
    first nonzero pass status, or 0 if all passes succeeded.
 
-The daily service allows 105 minutes: up to 30 minutes each for full maintenance, reply
-application and review, plus time for startup, notification, and committing and pushing
-the store. Rerun `deploy/install-units.sh` after upgrading to install the new timeout.
+The daily service allows 140 minutes: up to 30 minutes each for full maintenance, reply
+application and review, up to 35 minutes to wait for an in-progress reply check, and
+15 minutes for startup, notification, and committing and pushing the store.
+Rerun `deploy/install-units.sh` after upgrading to install the updated services.
 Rebuild (`npm run build`) to change the code the next run loads from `dist/`.
 
 `deploy/bosun-replies.sh` uses the same review runner, model and optional thinking level.
@@ -71,6 +73,7 @@ systemctl --user start leeboard-bosun-replies.service
 - The store is a git repository with a remote and an upstream branch, so a bare
   `git push` works (the README's `git push -u origin main` does this). Git needs a commit
   identity for that repository.
+- `flock` (util-linux) coordinates the two reply checks in the user's runtime directory.
 - `node` is on the `PATH` of the systemd user manager. For each enabled LLM pass its
   runner (`pi`, `claude` or `codex`) must be too, and logged in. `claude` uses the Claude
   Code login and ignores `ANTHROPIC_API_KEY`.
@@ -160,9 +163,9 @@ systemctl --user status leeboard-bosun-replies.path
 ## Logs
 
 ```bash
-journalctl --user -u leeboard-bosun.service            # all runs
+journalctl --user -u leeboard-bosun.service            # daily runs, including the backstop
 journalctl --user -u leeboard-bosun.service -n 50 -f   # follow a run
-journalctl --user -u leeboard-bosun-replies.service    # reply checks and results
+journalctl --user -u leeboard-bosun-replies.service    # path-triggered checks and retries
 systemctl --user status leeboard-bosun.service leeboard-bosun-replies.service
 ```
 
