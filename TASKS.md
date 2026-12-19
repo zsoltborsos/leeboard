@@ -1,11 +1,30 @@
 # Leeboard — Tasks
 <!-- state-files: 1 -->
-Next free ID: T9
+Next free ID: T11
 
 Only current, evidence-backed work belongs here. Remove completed tasks rather than
 keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
+
+### T9 Keep the review backlog when a pending reply freezes the nightly review
+- Status: doing
+- Updated: 2026-12-19
+- Summary: Fix KI-7: a frozen nightly review that had new questions must not mark the changes behind them as seen.
+
+**Evidence:** KI-7 in `docs/known-issues.md`. Helmraiser task `bosun-frozen-review-retain-backlog`.
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T10 Let only the reply-applying Bosun run revoke an owner's entry
+- Status: doing
+- Updated: 2026-12-19
+- Summary: Fix KI-9: limit Bosun's revoke exception to apply runs citing an open decisions request.
+
+**Evidence:** KI-9 in `docs/known-issues.md`. Helmraiser task `bosun-revoke-apply-only`, after T9
+(both edit the design notes). The nightly review and reply timer stay off until both land.
+
+**Acceptance:** the task's verify steps and every gate pass.
 
 ### T1 Set the repository's social preview image
 - Status: waiting
