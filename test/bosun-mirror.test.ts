@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWatermark, scanMirror, writeWatermark } from '../src/bosun/mirror.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
@@ -48,6 +48,18 @@ describe('mirror scan', () => {
     ]);
     expect(scan.deleted).toEqual(['d/memory/gone.md']);
     expect(scan.next).toEqual({ 'd/memory/edited.md': sha('after\n'), 'd/memory/fresh.md': sha('fresh\n'), 'd/memory/same.md': sha('same\n') });
+  });
+
+  it('propagates a memory directory read error instead of reporting a deletion', () => {
+    const root = tempDir('lb-memory-');
+    mkdirSync(join(root, 'd'));
+    const memory = join(root, 'd', 'memory');
+    symlinkSync('memory', memory, 'dir');
+    const previous = { 'd/memory/a.md': sha('a') };
+
+    expect(() => scanMirror(root, previous)).toThrow(
+      expect.objectContaining({ code: 'ELOOP', path: memory }),
+    );
   });
 
   it('refuses a memory root that does not exist rather than reporting every note deleted', () => {
