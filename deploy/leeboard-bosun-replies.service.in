@@ -9,6 +9,9 @@ Type=oneshot
 Nice=19
 IOSchedulingClass=idle
 EnvironmentFile=-%h/.config/leeboard/bosun.env
+# Announce the check under the daily backstop's lock, until systemd cleans up.
+RuntimeDirectory=leeboard-bosun-replies
+ExecStartPre=flock %t/leeboard-bosun-replies.lock touch %t/leeboard-bosun-replies/running
 ExecStart=@REPO@/deploy/bosun-replies.sh
 TimeoutStartSec=35min
 Restart=on-failure

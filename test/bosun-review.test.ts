@@ -929,7 +929,7 @@ describe('apply finish rechecks the snapshot', () => {
 
 const deploy = join(import.meta.dirname, '..', 'deploy');
 const replyScript = join(deploy, 'bosun-replies.sh');
-const replyStartArgs = ['--user', 'start', 'leeboard-bosun-replies.service'];
+const replyLock = 'leeboard-bosun-replies.lock';
 
 function dailyFixture(overrides: NodeJS.ProcessEnv = {}) {
   const store = tempDir();
@@ -948,12 +948,8 @@ if (program === 'node' && args[0] === '-e') {
 appendFileSync(env.CALLS_FILE, JSON.stringify({ program, args, cwd: process.cwd() }) + '\\n');
 if (program === 'git') process.exit(args[0] === 'diff' ? 1 : 0);
 if (program === 'notify-send') process.exit(Number(env.NOTIFY_STATUS ?? 0));
-if (program === 'systemctl') {
-  if (args.join(' ') !== ${JSON.stringify(replyStartArgs.join(' '))}) process.exit(1);
-  // Join an already activating unit. The test relays its exit status on stdin.
-  if (env.ACTIVATING_UNIT === args[2]) process.exit(Number(readFileSync(0, 'utf8')));
-  process.exit(spawnSync(env.REPLY_SCRIPT, [], { stdio: 'ignore' }).status ?? 1);
-}
+// The backstop must not need a service start, even when the start limit is exhausted.
+if (program === 'systemctl') process.exit(1);
 if (args.includes('--apply-replies')) {
   if (env.HOLD_APPLY) readFileSync(0, 'utf8');
   process.stdout.write(${JSON.stringify(idle)});
@@ -967,7 +963,8 @@ process.exit(Number(env.FIRST_STATUS ?? 0));
 `, { mode: 0o755 });
   }
   const env = {
-    ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: callsFile, LEEBOARD_HOME: store, REPLY_SCRIPT: replyScript,
+    ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: callsFile, LEEBOARD_HOME: store,
+    XDG_RUNTIME_DIR: process.platform === 'linux' ? bin : '',
     LEEBOARD_BOSUN_MODEL: 'full-model', LEEBOARD_BOSUN_RUNNER: 'claude', LEEBOARD_BOSUN_THINKING: 'low',
     LEEBOARD_BOSUN_REVIEW_MODEL: 'separate review model', LEEBOARD_BOSUN_REVIEW_RUNNER: 'codex',
     LEEBOARD_BOSUN_REVIEW_THINKING: 'high', LEEBOARD_BOSUN_DECISIONS_TO: 'project:leeboard',
@@ -990,56 +987,61 @@ describe('daily deployment', () => {
     const { result, calls, store } = daily();
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ requestChanged: true, requestId: 'request-owner-decisions-0001' });
-    expect(result.stderr).toBe('');
-    expect(calls.map(({ program }) => program)).toEqual(['node', 'systemctl', 'node', 'node', 'notify-send', 'git', 'git', 'git', 'git']);
+    expect(result.stderr).toBe(idle);
+    expect(calls.map(({ program }) => program)).toEqual(['node', 'node', 'node', 'notify-send', 'git', 'git', 'git', 'git']);
     expect(calls[0]!.args).toEqual([CLI, 'bosun', '--full', '--if-changed', '--runner', 'claude',
       '--model', 'full-model', '--thinking', 'low', '--timeout', '30']);
-    expect(calls[1]!.args).toEqual(replyStartArgs);
-    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'codex',
+    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'codex',
       '--model', 'separate review model', '--thinking', 'high']);
-    expect(calls[3]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'codex',
+    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'codex',
       '--model', 'separate review model', '--decisions-to', 'project:leeboard', '--thinking', 'high']);
-    expect(calls[4]!.args).toEqual(['Bosun owner review', 'Request: request-owner-decisions-0001']);
-    expect(calls.slice(5).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
-    expect(calls.slice(5).every(({ cwd }) => cwd === store)).toBe(true);
+    expect(calls[3]!.args).toEqual(['Bosun owner review', 'Request: request-owner-decisions-0001']);
+    expect(calls.slice(4).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
+    expect(calls.slice(4).every(({ cwd }) => cwd === store)).toBe(true);
   });
 
   it('runs the reply backstop and review after quick maintenance and defaults both runners to pi', () => {
-    const { result, calls } = daily({ LEEBOARD_BOSUN_MODEL: '', LEEBOARD_BOSUN_REVIEW_RUNNER: '', LEEBOARD_BOSUN_REVIEW_THINKING: '' });
+    const { result, calls } = daily({ XDG_RUNTIME_DIR: '', LEEBOARD_BOSUN_MODEL: '',
+      LEEBOARD_BOSUN_REVIEW_RUNNER: '', LEEBOARD_BOSUN_REVIEW_THINKING: '' });
     expect(result.status, result.stderr).toBe(0);
     expect(calls[0]!.args).toEqual([CLI, 'bosun']);
-    expect(calls[1]!.args).toEqual(replyStartArgs);
-    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'pi',
+    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'pi',
       '--model', 'separate review model']);
-    expect(calls[3]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'pi',
+    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'pi',
       '--model', 'separate review model', '--decisions-to', 'project:leeboard']);
   });
 
-  it('joins a path-triggered activation before review without starting a second apply process', async () => {
-    const activatingUnit = readFileSync(join(deploy, 'leeboard-bosun-replies.path.in'), 'utf8').match(/^Unit=(.+)$/m)?.[1];
-    const { script, options, calls } = dailyFixture({ ACTIVATING_UNIT: activatingUnit });
-    const replies = spawn(replyScript, [], { ...options, env: { ...options.env, HOLD_APPLY: '1' },
-      stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
+  it.runIf(process.platform === 'linux')('waits for a path-triggered apply before running the independent backstop', async () => {
+    const { script, options, calls } = dailyFixture({ HOLD_APPLY: '1' });
+    const runtime = options.env.XDG_RUNTIME_DIR;
+    const expectLockHeld = () => expect(spawnSync('flock', ['-n', join(runtime, replyLock), 'true']).status).toBe(1);
+    const service = readFileSync(join(deploy, 'leeboard-bosun-replies.service.in'), 'utf8');
+    // Model systemd's RuntimeDirectory lifetime and execute the actual start guard.
+    const serviceDir = join(runtime, service.match(/^RuntimeDirectory=(.+)$/m)![1]!);
+    mkdirSync(serviceDir);
+    const pre = service.match(/^ExecStartPre=(.+)$/m)![1]!.split(' ').map((arg) => arg.replace('%t', runtime));
+    expect(spawnSync(pre[0]!, pre.slice(1), { ...options, timeout: 5_000 }).status).toBe(0);
+    const replies = spawn(replyScript, [], { ...options, stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
     const repliesDone = once(replies, 'close');
     try {
       await vi.waitFor(() => expect(calls()[0]?.args[2]).toBe('--apply-replies'), { timeout: 5_000 });
       const backstop = spawn('bash', [script], { ...options, stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
       const dailyDone = once(backstop, 'close');
       try {
-        await vi.waitFor(() => expect(calls()[2]).toBeDefined(), { timeout: 5_000 });
-        expect(calls()[2]).toMatchObject({ program: 'systemctl', args: replyStartArgs });
-        expect(calls().map(({ args }) => args[2])).toEqual(['--apply-replies', '--full', activatingUnit]);
+        await vi.waitFor(expectLockHeld, { timeout: 5_000 });
+        expect(calls().map(({ args }) => args[2])).toEqual(['--apply-replies', '--full']);
         replies.stdin.end();
-        const [status] = await repliesDone;
-        expect(status).toBe(0);
-        backstop.stdin.end(String(status));
-        expect(await dailyDone).toEqual([0, null]);
-        expect(calls().slice(0, 4).map(({ args }) => args[2])).toEqual(['--apply-replies', '--full', activatingUnit, '--review']);
-        expect(calls().filter(({ args }) => args[2] === '--apply-replies')).toHaveLength(1);
+        expect(await repliesDone).toEqual([0, null]);
+        rmSync(serviceDir, { recursive: true });
+        await vi.waitFor(() => expect(calls()[2]?.args[2]).toBe('--apply-replies'), { timeout: 5_000 });
+        expectLockHeld(); // A new path activation cannot enter during the backstop either.
       } finally {
-        backstop.stdin.destroy();
+        rmSync(serviceDir, { recursive: true, force: true });
+        backstop.stdin.end();
         await dailyDone;
       }
+      expect(await dailyDone).toEqual([0, null]);
+      expect(calls().slice(0, 4).map(({ args }) => args[2])).toEqual(['--apply-replies', '--full', '--apply-replies', '--review']);
     } finally {
       replies.stdin.end();
       await repliesDone;
@@ -1068,7 +1070,8 @@ describe('daily deployment', () => {
   ] as const)('preserves status and git sequence for %s', (_description, env, status, notified) => {
     const { result, calls } = daily(env);
     expect(result.status, result.stderr).toBe(status);
-    expect(calls.slice(0, 4).map(({ args }) => args[2])).toEqual(['--full', replyStartArgs[2], '--apply-replies', '--review']);
+    expect(calls.some(({ program }) => program === 'systemctl')).toBe(false);
+    expect(calls.slice(0, 3).map(({ args }) => args[2])).toEqual(['--full', '--apply-replies', '--review']);
     expect(calls.some(({ program }) => program === 'notify-send')).toBe(notified);
     expect(calls.filter(({ program }) => program === 'git').map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
   });
@@ -1151,11 +1154,12 @@ printf '%s\\n' "$*" >> "$CALLS_FILE"
     const [, unitSettings, serviceSettings] = service.split(/^\[(?:Unit|Service)\]\n/m).map((part) => part.trim().split('\n'));
     for (const line of ['StartLimitBurst=4', 'StartLimitIntervalSec=2h']) expect(unitSettings).toContain(line);
     for (const line of ['Type=oneshot', 'Nice=19', 'IOSchedulingClass=idle', 'EnvironmentFile=-%h/.config/leeboard/bosun.env',
+      'RuntimeDirectory=leeboard-bosun-replies', `ExecStartPre=flock %t/${replyLock} touch %t/leeboard-bosun-replies/running`,
       `ExecStart=${join(deploy, 'bosun-replies.sh')}`, 'TimeoutStartSec=35min', 'Restart=on-failure', 'RestartSec=10min']) {
       expect(serviceSettings).toContain(line);
     }
     const dailyService = readFileSync(join(units, 'leeboard-bosun.service'), 'utf8');
-    expect(dailyService.split('\n')).toContain('TimeoutStartSec=105min');
+    expect(dailyService.split('\n')).toContain('TimeoutStartSec=140min');
   });
 
   it('renders a nonexistent relative store as an absolute watch path with literal special characters', () => {
