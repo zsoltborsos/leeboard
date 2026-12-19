@@ -35,6 +35,29 @@ describe('lb project argument validation', () => {
     }
   });
 
+  it.each([
+    [['add', 'new', 'extra', '--path', '/work/new'], 'usage: lb project add <name> --path <path>'],
+    [['rename', 'old', 'new', 'extra'], 'usage: lb project rename <old> <new> [--path <dir>]'],
+    [['list', 'extra'], 'usage: lb project list'],
+  ])('refuses extra arguments in %j without changing the registry', async (args, message) => {
+    const { home, list, before } = await registeredProject();
+    const refused = await lb(home, ['project', ...args], { env });
+    expect(refused).toEqual({ code: EXIT.USAGE, out: '', err: `lb: ${message}\n` });
+    expect(await list()).toEqual(before);
+    if (args[0] === 'rename') {
+      expect(await lb(home, ['project', ...args], {
+        env: { ...env, LEEBOARD_HARNESS: 'invalid-harness' },
+      })).toEqual(refused);
+      expect(await list()).toEqual(before);
+    }
+  });
+
+  it('still requires a path when adding a project', async () => {
+    expect(await lb(tempDir(), ['project', 'add', 'new'], { env })).toEqual({
+      code: EXIT.USAGE, out: '', err: 'lb: a project needs at least one --path\n',
+    });
+  });
+
   it('accepts repeated add paths and remotes and removes only the requested paths', async () => {
     const home = tempDir();
     const mirror = 'https://mirror.example.test/team/project.git';

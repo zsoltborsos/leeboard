@@ -25,7 +25,7 @@ export function projectCommand({ home, ctx }: ProjectContext, args: string[], fl
   switch (args[0]) {
     case 'add': {
       const name = args[1];
-      if (name === undefined) throw usageError('usage: lb project add <name> --path <path>');
+      if (name === undefined || args.length > 2) throw usageError('usage: lb project add <name> --path <path>');
       const added = addProject(home, {
         name,
         paths: flags.path ?? [],
@@ -36,7 +36,9 @@ export function projectCommand({ home, ctx }: ProjectContext, args: string[], fl
     case 'rename': {
       if (flags.remote !== undefined) throw usageError("--remote does not apply to 'lb project rename'");
       const [from, to] = [args[1], args[2]];
-      if (!from || !to || (flags.path?.length ?? 0) > 1) throw usageError('usage: lb project rename <old> <new> [--path <dir>]');
+      if (!from || !to || args.length > 3 || (flags.path?.length ?? 0) > 1) {
+        throw usageError('usage: lb project rename <old> <new> [--path <dir>]');
+      }
       const renamed = renameProject(ctx(), from, to, flags.path?.[0]);
       return ok(flags.json ? jsonLine(renamed) : describe(renamed));
     }
@@ -50,6 +52,7 @@ export function projectCommand({ home, ctx }: ProjectContext, args: string[], fl
     case 'list': {
       if (flags.remote !== undefined) throw usageError("--remote does not apply to 'lb project list'");
       if (flags.path !== undefined) throw usageError("--path does not apply to 'lb project list'");
+      if (args.length > 1) throw usageError('usage: lb project list');
       const projects = listProjects(home);
       return ok(flags.json ? jsonLine(projects) : projects.map(describe).join(''));
     }
