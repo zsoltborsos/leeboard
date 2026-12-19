@@ -10,12 +10,12 @@ export function guardCommand(
   ctx: Ctx, tag: string, executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv,
   startedAt = performance.now(),
 ): RunResult {
-  const { project, holds, unreadable } = check(ctx, tag);
-  const blocked = holds.length > 0 || unreadable.length > 0;
+  const { project, holds, unreadable, unreadableDirectories, blocked } = check(ctx, tag);
+  const reason = unreadableDirectories.length > 0 ? 'because an entries directory could not be scanned' : 'by an active hold';
   const refusal = blocked ? {
     code: EXIT.CHECK_BLOCKED,
     stdout: '',
-    stderr: `lb guard: ${tag} is blocked by an active hold\n${renderCheck(holds, unreadable)}`,
+    stderr: `lb guard: ${tag} is blocked ${reason}\n${renderCheck(holds, unreadable, unreadableDirectories)}`,
   } : null;
   appendUsage(ctx, project, { command: 'check', tag, blocked, holds: holds.map(({ id }) => id), guard: true }, startedAt);
   if (refusal) return refusal;

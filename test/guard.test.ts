@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addProject } from '../src/projects.js';
 import { scopeDir, writeEntry } from '../src/store.js';
@@ -97,6 +97,30 @@ describe('guard', () => {
       status: 3, stdout: '', stderr: 'lb guard: merge is blocked by an active hold\n' + checked.stdout,
     });
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it('refuses to start the command when an entries directory cannot be scanned', () => {
+    const home = tempDir();
+    const cwd = tempDir();
+    const path = scopeDir(home, 'global');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'not a directory');
+    const marker = join(cwd, 'ran');
+    const run = () => spawnLb(home, cwd, ['guard', 'merge', '--', ...markerChild(marker)]);
+
+    const refused = run();
+    expect(refused).toMatchObject({ status: 3, stdout: '' });
+    expect(refused.stderr.startsWith('lb guard: merge is blocked because an entries directory could not be scanned\n' +
+      `- ${path} — could not scan entries directory: `)).toBe(true);
+    expect(refused.stderr).toMatch(/ENOTDIR|not a directory/i);
+    expect(existsSync(marker)).toBe(false);
+    expect(readUsage(home)).toEqual([expect.objectContaining({
+      command: 'check', tag: 'merge', guard: true, blocked: true, holds: [],
+    })]);
+
+    rmSync(path);
+    expect(run()).toMatchObject({ status: 0, stdout: '', stderr: '' });
+    expect(existsSync(marker)).toBe(true);
   });
 
   it('rejects malformed invocations without spawning or recording a check', () => {
