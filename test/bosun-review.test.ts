@@ -1,6 +1,6 @@
 import * as childProcess from 'node:child_process';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { type Entry, summarize } from '../src/entry.js';
@@ -1043,29 +1043,65 @@ process.exit(Number(env.CLI_STATUS ?? 0));
   return { result, calls, store };
 }
 
-describe('reply timer deployment', () => {
-  it('installs both unit pairs and reloads without enabling them', () => {
+describe('reply path deployment', () => {
+  function installer() {
     const config = tempDir();
     const bin = tempDir();
     const calls = join(bin, 'calls');
-    writeFileSync(join(bin, 'systemctl'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS_FILE"\n', { mode: 0o755 });
-    const result = spawnSync(join(deploy, 'install-units.sh'), {
-      cwd: config, encoding: 'utf8', timeout: 5_000,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: calls, XDG_CONFIG_HOME: config },
-    });
-    expect(result.status, result.stderr).toBe(0);
-    expect(readFileSync(calls, 'utf8')).toBe('--user daemon-reload\n');
     const units = join(config, 'systemd', 'user');
+    const oldTimer = join(units, 'leeboard-bosun-replies.timer');
+    writeFileSync(join(bin, 'systemctl'), `#!/bin/sh
+if [ "$*" = '--user disable --now leeboard-bosun-replies.timer' ]; then
+  [ -e "$OLD_TIMER" ] || [ -L "$OLD_TIMER" ] || exit 1
+fi
+printf '%s\\n' "$*" >> "$CALLS_FILE"
+`, { mode: 0o755 });
+    const install = (store = '') => {
+      const result = spawnSync(join(deploy, 'install-units.sh'), {
+        cwd: config, encoding: 'utf8', timeout: 5_000,
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: calls, XDG_CONFIG_HOME: config,
+          OLD_TIMER: oldTimer, LEEBOARD_HOME: store },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      return readFileSync(calls, 'utf8');
+    };
+    return { config, units, oldTimer, install };
+  }
+
+  it('installs both services, the daily timer and the reply path, then reloads without enabling them', () => {
+    const { units, install } = installer();
+    expect(install()).toBe('--user daemon-reload\n');
     expect(readdirSync(units).sort()).toEqual([
-      'leeboard-bosun-replies.service', 'leeboard-bosun-replies.timer', 'leeboard-bosun.service', 'leeboard-bosun.timer',
+      'leeboard-bosun-replies.path', 'leeboard-bosun-replies.service', 'leeboard-bosun.service', 'leeboard-bosun.timer',
     ]);
-    const timer = readFileSync(join(units, 'leeboard-bosun-replies.timer'), 'utf8');
-    for (const line of ['OnCalendar=*-*-* *:0/10:00', 'RandomizedDelaySec=1min', 'Persistent=false', 'WantedBy=timers.target']) {
-      expect(timer.split('\n')).toContain(line);
-    }
+    const path = readFileSync(join(units, 'leeboard-bosun-replies.path'), 'utf8');
+    const [, watch, pathInstall] = path.split(/^\[(?:Path|Install)\]\n/m).map((part) => part.trim().split('\n'));
+    expect(watch).toEqual([`PathChanged=${process.env.HOME}/.leeboard/state/bosun/reply-waiting.json`, 'Unit=leeboard-bosun-replies.service']);
+    expect(pathInstall).toEqual(['WantedBy=paths.target']);
     const service = readFileSync(join(units, 'leeboard-bosun-replies.service'), 'utf8');
+    const [, unitSettings, serviceSettings] = service.split(/^\[(?:Unit|Service)\]\n/m).map((part) => part.trim().split('\n'));
+    for (const line of ['StartLimitBurst=4', 'StartLimitIntervalSec=2h']) expect(unitSettings).toContain(line);
     for (const line of ['Type=oneshot', 'Nice=19', 'IOSchedulingClass=idle', 'EnvironmentFile=-%h/.config/leeboard/bosun.env',
-      `ExecStart=${join(deploy, 'bosun-replies.sh')}`, 'TimeoutStartSec=35min']) expect(service.split('\n')).toContain(line);
+      `ExecStart=${join(deploy, 'bosun-replies.sh')}`, 'TimeoutStartSec=35min', 'Restart=on-failure', 'RestartSec=10min']) {
+      expect(serviceSettings).toContain(line);
+    }
+  });
+
+  it('renders a nonexistent relative store as an absolute watch path with literal special characters', () => {
+    const { config, units, install } = installer();
+    install('custom store & | \\ %h');
+    const path = readFileSync(join(units, 'leeboard-bosun-replies.path'), 'utf8');
+    expect(path.split('\n')).toContain(`PathChanged=${config}/custom store & | \\ %%h/state/bosun/reply-waiting.json`);
+  });
+
+  it.each(['file', 'dangling symlink'])('disables the old timer %s before removing it and reloading', (kind) => {
+    const { units, oldTimer, install } = installer();
+    mkdirSync(units, { recursive: true });
+    if (kind === 'file') writeFileSync(oldTimer, '[Timer]\n');
+    else symlinkSync('missing.timer', oldTimer);
+    expect(install()).toBe('--user disable --now leeboard-bosun-replies.timer\n--user daemon-reload\n');
+    expect(readdirSync(units)).not.toContain('leeboard-bosun-replies.timer');
+    expect(existsSync(join(units, 'leeboard-bosun-replies.path'))).toBe(true);
   });
 
   it('starts nothing when disabled and only the CLI when idle', () => {

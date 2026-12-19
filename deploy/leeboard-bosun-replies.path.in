@@ -1,0 +1,9 @@
+[Unit]
+Description=Leeboard: check when the owner replies to the Bosun decisions request
+
+[Path]
+PathChanged=@STORE@/state/bosun/reply-waiting.json
+Unit=leeboard-bosun-replies.service
+
+[Install]
+WantedBy=paths.target
