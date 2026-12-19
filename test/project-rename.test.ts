@@ -175,6 +175,30 @@ remotes: []
     expect(existsSync(join(home, 'projects', 'new'))).toBe(false);
   });
 
+  it('refuses before changing the store when hidden Markdown blocks cleanup', async () => {
+    const { home, rule, closed, inbound } = await storeWithProject();
+    const { writeFileSync } = await import('node:fs');
+    const hidden = file(home, 'old', '.draft');
+    const destination = join(home, 'projects', 'new');
+    writeFileSync(hidden, 'draft\n');
+    expect(existsSync(destination)).toBe(false);
+    const paths = [
+      hidden,
+      file(home, 'old', rule),
+      file(home, 'old', closed),
+      file(home, 'other', inbound),
+      join(home, 'projects', 'old', 'project.md'),
+      join(home, 'log.jsonl'),
+    ];
+    const before = paths.map((path) => readFileSync(path));
+
+    const result = await lb(home, ['project', 'rename', 'old', 'new'], { env: me });
+    expect(result).toMatchObject({ code: EXIT.USAGE, out: '' });
+    expect(existsSync(destination)).toBe(false);
+    expect(result.err).toContain(hidden);
+    expect(paths.map((path) => readFileSync(path))).toEqual(before);
+  });
+
   it.each([
     [['project', 'rename', 'missing', 'new'], "no project named 'missing'"],
     [['project', 'rename', 'old', 'other'], "project 'other' already exists"],
