@@ -49,18 +49,35 @@ export async function bosunApplyCommand(
 
   const dir = join(home, 'state', 'bosun', runId);
   const promptFile = join(dir, 'prompt.md');
-  const { prompt, questionCount } = renderApplyPrompt(readFileSync(APPLY_PROMPT_TEMPLATE, 'utf8'), { ...batch, replies: fresh }, listEntries(home));
-  const invocation = buildInvocation({
-    runner, model, thinking: flags.thinking, home, session: runId, env,
-    prompt, promptFile, kickoff: 'Apply the new Bosun owner replies now.',
-  });
-
-  mkdirSync(dir);
-  writeFileSync(promptFile, prompt);
   const transcript = join(dir, 'transcript.jsonl');
-  const { wallMs, ...exit } = await runAgent(invocation, {
-    transcript, stderr: join(dir, 'stderr.log'), timeoutMs: Math.round(timeout * 60_000),
-  });
+  let questionCount: number;
+  let agentExit: Awaited<ReturnType<typeof runAgent>>;
+  try {
+    const { prompt, questionCount: renderedQuestionCount } = renderApplyPrompt(
+      readFileSync(APPLY_PROMPT_TEMPLATE, 'utf8'), { ...batch, replies: fresh }, listEntries(home),
+    );
+    questionCount = renderedQuestionCount;
+    const invocation = buildInvocation({
+      runner, model, thinking: flags.thinking, home, session: runId, env,
+      prompt, promptFile, kickoff: 'Apply the new Bosun owner replies now.',
+    });
+
+    mkdirSync(dir);
+    writeFileSync(promptFile, prompt);
+    agentExit = await runAgent(invocation, {
+      transcript, stderr: join(dir, 'stderr.log'), timeoutMs: Math.round(timeout * 60_000),
+    });
+  } catch (error) {
+    try {
+      recordApplyFailure({ ...actor, now: new Date() }, batch);
+    } catch (caught) {
+      const message = error instanceof Error ? error.message : String(error);
+      const detail = caught instanceof Error ? caught.message : String(caught);
+      throw usageError(`${message}; could not record the failed attempt: ${detail}`);
+    }
+    throw error;
+  }
+  const { wallMs, ...exit } = agentExit;
   const facts = parseStream(runner, readFileSync(transcript, 'utf8'), { preserveReport: true });
   const reportPath = facts.report === null ? null : join(dir, 'report.md');
   if (reportPath !== null) writeFileSync(reportPath, facts.report!.replace(/(?:\r?\n)*$/, '\n'));

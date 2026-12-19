@@ -737,6 +737,52 @@ describe('lb bosun --apply-replies', () => {
     expect(readFileSync(w.pointer, 'utf8')).toBe(before);
   });
 
+  it.each([
+    ['oversized prompt', /the rendered prompt with kickoff is \d+ bytes; codex takes it as one argument \(limit 120000\)/],
+    ['rejected startup', 'lb: synthetic runner startup rejection\n'],
+  ] as const)('caps startup failures from %s', async (failure, diagnostic) => {
+    const w = world();
+    const oversized = failure === 'oversized prompt';
+    const question = oversized ? `Keep ${createEntry(w.owner, {
+      kind: 'rule', scope: 'global', title: 'Large evidence', body: 'Synthetic evidence.\n'.repeat(7000),
+    }).id}?` : 'Keep the rule?';
+    const { requestId, owner } = decisionsWithReply(w, question);
+    replyToRequest(owner, requestId, 'That is my final answer.');
+    const pointer = () => JSON.parse(readFileSync(w.pointer, 'utf8'));
+    const pending = () => readPendingOwnerReplies(w.home, w.owner.now);
+    const before = pointer();
+    const batch = pending();
+    expect(batch?.replies).toHaveLength(2);
+    const { timestamp, ordinal } = batch!.replies.at(-1)!;
+    const check = () => lb(w.home, [...applyArgs, '--json'], { cwd: w.owner.cwd, env: { PATH: '' } });
+    const spawn = vi.mocked(childProcess.spawn).mockClear().mockImplementation(() => {
+      throw new Error('synthetic runner startup rejection');
+    });
+    try {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const result = await check();
+        expect(result).toMatchObject({ code: 1, out: '' });
+        if (typeof diagnostic === 'string') expect(result.err).toBe(diagnostic);
+        else expect(result.err).toMatch(diagnostic);
+        expect(spawn).toHaveBeenCalledTimes(oversized ? 0 : attempt);
+        expect(pointer()).toEqual({ ...before, failedAttempts: attempt, failedReply: { timestamp, ordinal } });
+        expect(pending()).toEqual(batch);
+      }
+      for (const notify of [true, false]) {
+        const result = await check();
+        expect(result).toMatchObject({ code: 0, err: '' });
+        expect(JSON.parse(result.out)).toEqual({
+          skipped: true, reason: 'giving up after 3 failed attempts on this reply', requestId, notify,
+        });
+        expect(spawn).toHaveBeenCalledTimes(oversized ? 0 : 3);
+        expect(pointer().failedAttempts).toBe(3);
+        expect(pending()).toEqual(batch);
+      }
+    } finally {
+      spawn.mockReset();
+    }
+  });
+
   it('skips the fourth attempt, signals only once, and resets for a newer reply in the same second', () => {
     const w = fakeCodex();
     const { requestId, owner } = decisionsWithReply(w, 'Keep the rule?');
@@ -771,10 +817,14 @@ describe('lb bosun --apply-replies', () => {
     }
     expect(w.run(['review', '--apply-replies']).stderr).toContain('does not apply');
     decisionsWithReply(w, 'Keep the rule?');
+    const before = readFileSync(w.pointer);
     for (const [option, message] of [[['--runner', 'bad'], '--apply-replies needs --runner'],
       [['--model', ' '], '--apply-replies needs --model'], [['--thinking', 'max'], 'not a codex level'],
       [['--timeout', 'Infinity'], '--timeout must be a positive number']] as const) {
-      expect(w.run([...applyArgs, ...option]).stderr).toContain(message);
+      const result = w.run([...applyArgs, ...option]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(message);
+      expect(readFileSync(w.pointer)).toEqual(before);
     }
     expect(existsSync(w.runnerLog)).toBe(false);
     expect(readdirSync(dirname(w.pointer))).toEqual(['owner-review.json']);
