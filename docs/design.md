@@ -331,7 +331,7 @@ lb --version, -v                 installed package version
 lb init
 lb brief   [--cwd]               session-start orientation
 lb delta   [--cwd]               entries changed since this session's cursor
-lb check   --blocks <tag> [--cwd]  exit 3 if an active hold blocks the tag
+lb check   --blocks <tag> [--cwd]  exit 3 for a blocking hold or scan error
 lb guard   <tag> [--cwd <dir>] -- <command> [args…]
                                 run a command only if its tag is clear
 lb hooks   install|remove [--cwd <dir>]
@@ -393,14 +393,23 @@ block. With `--json` the output is always an array: blocking holds first, then o
 synthetic hold per unreadable file, with `id`, `kind: "hold"`, a `title` that names the
 path and the parse error, `release: "fix or remove this file"` and `unreadable: true`.
 
+A missing in-scope `entries` directory (`ENOENT`) is treated as empty. Any other
+failure to read an in-scope `entries` directory blocks every tag with exit 3.
+Plain `check` output names the directory path and filesystem error. JSON appends
+`{ kind: "unreadable-directory", path, scope, error }` records after the holds and
+unreadable-file records. Directory records have no `id`. Ordinary `lb list` scans
+stay tolerant and skip directories they cannot read.
+
 `check` needs no identity. It records a usage line (section 11).
 
 `lb guard <tag> [--cwd <dir>] -- <command> [args…]` applies the same check before
 starting the command. The `--` is required; the executable and all its arguments
 follow it. `--cwd` selects where to look up holds, not where the command runs. If blocked,
 `guard` exits 3 without starting the command and prints a refusal followed by the
-plain `check` output, all on stderr. Otherwise it runs the command directly (no
-shell) in the invocation directory with inherited stdin, stdout and stderr. It
+plain `check` output, all on stderr. If a directory scan failed, the refusal
+header reports that failure rather than claiming an active hold blocked the tag.
+Otherwise, when the check clears, `guard` runs the command directly (no shell)
+in the invocation directory with inherited stdin, stdout and stderr. It
 returns the command's status, `128 + signal number` if it dies by signal, or 127
 with an `lb:` diagnostic if it cannot start. Guard needs no identity but records the
 caller's identity like `check`, with `guard: true` and no command or arguments.
@@ -439,7 +448,7 @@ the agent fetch anything else when it judges it useful.
 | Moment | What the agent gets | Triggered by |
 |---|---|---|
 | Session start, after `/clear`, after compaction | The **brief** | An instruction in the shared agent instructions, or a hook |
-| Before a guarded action (push, merge, deploy) | The command runs, or the hold is shown and the action is refused | `lb guard <tag> -- <command>`; `lb hooks install` also makes push holds binding when Git runs the hook and `lb` is on `PATH` |
+| Before a guarded action (push, merge, deploy) | The command runs, or the action is refused and the reason is shown | `lb guard <tag> -- <command>`; `lb hooks install` also makes push holds binding when Git runs the hook and `lb` is on `PATH` |
 | Before dispatching unattended work | A refusal if the runner's tag is blocked | The runner's own `lb check` gate |
 | Whenever the agent judges it useful | Full entry text, search, what changed since its brief | `lb show`, `lb search`, `lb delta` |
 | Learning something that passes the admission test | A new entry | The agent, guided by the `memory` skill |
@@ -512,7 +521,7 @@ where delivery can be deterministic, because the runner, not the agent, decides 
 agent sees. A runner integrates directly:
 
 1. **Gate.** Run `lb check --blocks <tag> --cwd <worktree>` before dispatch. Exit 3 means
-   skip the task until the hold is released.
+   skip the task until the reported cause is resolved.
 2. **Brief.** Run `lb brief --cwd <worktree>` in the runner process and render it into the
    worker's directive, so the worker does not run it again.
 3. **Identity.** Set `LEEBOARD_HARNESS=helmraiser` and `LEEBOARD_SESSION=<run id>`. The
@@ -761,7 +770,7 @@ and `cwd` for the caller, plus `ms`: whole monotonic milliseconds from the start
 | `command` | Other fields |
 |---|---|
 | `brief` | `entries` shown, `chars` in the rendered text, and `dropped` entry lines trimmed (zero if none). These describe the text brief even in JSON mode. |
-| `check` | `tag` and `blocked`; `holds` is present only when blocked and lists the full ids of active blocking holds. An unreadable hold file can block but contributes no id (`holds: []` when only unreadable files blocked). `lb guard` records a check with `guard: true`. |
+| `check` | `tag` and `blocked`; `holds` is present only when blocked and lists the full ids of active blocking holds. Unreadable hold files and directory scan failures can block but contribute no ids (`holds: []` when diagnostics alone block). `lb guard` records a check with `guard: true`. |
 | `show` | On success, the resolved entry's full `id` and `kind`. |
 | `search` | On success, `hits`, the number of results printed. Search text is never logged. |
 
