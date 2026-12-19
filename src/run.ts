@@ -66,7 +66,12 @@ const USAGE = `Usage: lb <command> [options]
   lb project rename <old> <new> [--path <p>]
   lb project list
   lb project remove <name> [--path <p>]...
-                                          unregister a project with no entries left, or drop paths
+                                          unregistering is refused if entry files
+                                          remain in the project, any entry is still
+                                          scoped to it, or any entry still targets it
+                                          with status active on disk.
+                                          With --path, drop only the specified paths.
+                                          --path must leave at least one registered path.
 
 List filters on the entry author: --session and --harness combine with --kind, --scope and --status,
 and list every status unless --status is given.
