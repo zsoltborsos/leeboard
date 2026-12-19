@@ -5,7 +5,7 @@ import { type Entry, KINDS, type Kind, STATUSES, type Status, timestamp } from '
 import { readEntry, writeFileAtomic } from './store.js';
 
 const LOG_EVENTS = ['created', 'updated', 'status', 'revised', 'purged'] as const;
-const REVISION_FIELDS = ['title', 'body', 'scope'] as const;
+export const REVISION_FIELDS = ['title', 'body', 'scope', 'until', 'release', 'blocks', 'holder', 'to'] as const;
 
 /** `purged` is the last line for an id: its entry file and revision history are gone. */
 export type LogEvent = (typeof LOG_EVENTS)[number];

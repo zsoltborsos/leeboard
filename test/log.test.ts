@@ -84,6 +84,10 @@ describe('change log', () => {
     const updated = line('rule-b-0002', { event: 'updated', harness: 'legacy-client', session: 'séssion' });
     const legacy = line('rule-c-0003', { event: 'revised' });
     const revised = line('rule-d-0004', { event: 'revised', revision: { offset: 0, fields: ['body'] } });
+    const kindFields = {
+      ...line('rule-f-0006', { event: 'revised' }),
+      revision: { offset: 42, fields: ['until', 'release', 'blocks', 'holder', 'to'] },
+    };
     const complete = [
       JSON.stringify(created),
       'not json',
@@ -95,6 +99,7 @@ describe('change log', () => {
       JSON.stringify(updated),
       JSON.stringify(legacy),
       JSON.stringify(revised),
+      JSON.stringify(kindFields),
       '',
     ].join('\n');
     const tail = line('rule-e-0005', { session: '日本' });
@@ -102,7 +107,7 @@ describe('change log', () => {
     appendFileSync(path, complete + tailText);
 
     const { lines, end } = readLogSince(home, 0);
-    expect(lines).toEqual([created, updated, legacy, revised]);
+    expect(lines).toEqual([created, updated, legacy, revised, kindFields]);
     expect(end).toBe(Buffer.byteLength(complete));
 
     appendFileSync(path, '\n');
