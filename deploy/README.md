@@ -21,9 +21,11 @@ for changes to this file, which stays on disk. A marker failure warns without un
    entry since the last clean pass; otherwise only the deterministic quick pass runs.
 2. With no full-pass model configured, `lb bosun`: deterministic quick maintenance
    that expires lapsed entries and reports problems without an LLM.
-3. With a review model configured, `deploy/bosun-replies.sh` checks for replies before
-   review, even if a marker was missed or the path unit is disabled. Its output goes to
-   the journal via stderr. If the check fails, the review still runs.
+3. With a review model configured, the daily job starts and waits for
+   `leeboard-bosun-replies.service` before review, even if a marker was missed or the
+   path unit is disabled. Both jobs use the same service, so if a path-triggered check
+   is already running, the daily job waits for it instead of starting a second check.
+   The service logs its output in its own journal. If the check fails, review still runs.
 4. `lb bosun --review --json --timeout 30` then uses the configured review runner,
    model, optional thinking level and required decisions target. It runs even
    when maintenance or reply application failed. Review JSON goes to the journal on
@@ -50,9 +52,19 @@ is a staged diff. Failed runs do not publish from this job.
 Systemd retries a failed reply service after ten minutes, with a limit of four starts
 in two hours to bound retries on a broken configuration. After three counted failures
 on the same reply, the next check exits cleanly without starting an agent and can send
-one best-effort alert. A newer reply gets a fresh attempt count. The service uses
-`Nice=19`, idle I/O scheduling and a 35-minute timeout. Systemd does not start another
-instance of the same oneshot service while it is still running.
+one best-effort alert. A newer reply gets a fresh attempt count in Bosun, but it does
+not reset systemd's start limit or recover a failed path unit. The service uses
+`Nice=19`, idle I/O scheduling and a 35-minute timeout.
+
+If the reply service hits the start limit, systemd can also mark the path unit failed.
+After correcting the configuration, reset the failure and start limit for both units,
+restart the watch, and check once for any reply that arrived while it was down:
+
+```bash
+systemctl --user reset-failed leeboard-bosun-replies.service leeboard-bosun-replies.path
+systemctl --user start leeboard-bosun-replies.path
+systemctl --user start leeboard-bosun-replies.service
+```
 
 ## Requirements
 

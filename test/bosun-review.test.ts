@@ -1,5 +1,6 @@
 import * as childProcess from 'node:child_process';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -926,23 +927,35 @@ describe('apply finish rechecks the snapshot', () => {
   });
 });
 
-function daily(overrides: NodeJS.ProcessEnv = {}) {
+const deploy = join(import.meta.dirname, '..', 'deploy');
+const replyScript = join(deploy, 'bosun-replies.sh');
+const replyStartArgs = ['--user', 'start', 'leeboard-bosun-replies.service'];
+
+function dailyFixture(overrides: NodeJS.ProcessEnv = {}) {
   const store = tempDir();
   const bin = tempDir();
   const callsFile = join(bin, 'calls.jsonl');
-  for (const program of ['node', 'git', 'notify-send']) {
+  for (const program of ['node', 'git', 'notify-send', 'systemctl']) {
     writeFileSync(join(bin, program), `#!${process.execPath}
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, readFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
 const program = ${JSON.stringify(program)};
 const env = process.env;
 if (program === 'node' && args[0] === '-e') {
-  process.exit(require('node:child_process').spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1);
+  process.exit(spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1);
 }
 appendFileSync(env.CALLS_FILE, JSON.stringify({ program, args, cwd: process.cwd() }) + '\\n');
 if (program === 'git') process.exit(args[0] === 'diff' ? 1 : 0);
 if (program === 'notify-send') process.exit(Number(env.NOTIFY_STATUS ?? 0));
+if (program === 'systemctl') {
+  if (args.join(' ') !== ${JSON.stringify(replyStartArgs.join(' '))}) process.exit(1);
+  // Join an already activating unit. The test relays its exit status on stdin.
+  if (env.ACTIVATING_UNIT === args[2]) process.exit(Number(readFileSync(0, 'utf8')));
+  process.exit(spawnSync(env.REPLY_SCRIPT, [], { stdio: 'ignore' }).status ?? 1);
+}
 if (args.includes('--apply-replies')) {
+  if (env.HOLD_APPLY) readFileSync(0, 'utf8');
   process.stdout.write(${JSON.stringify(idle)});
   process.exit(Number(env.APPLY_STATUS ?? 0));
 }
@@ -953,20 +966,23 @@ if (args.includes('--review')) {
 process.exit(Number(env.FIRST_STATUS ?? 0));
 `, { mode: 0o755 });
   }
-  const script = join(import.meta.dirname, '..', 'deploy', 'bosun-daily.sh');
-  const result = spawnSync('bash', [script], {
-    cwd: bin, encoding: 'utf8', timeout: 5_000,
-    env: {
-      ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: callsFile, LEEBOARD_HOME: store,
-      LEEBOARD_BOSUN_MODEL: 'full-model', LEEBOARD_BOSUN_RUNNER: 'claude', LEEBOARD_BOSUN_THINKING: 'low',
-      LEEBOARD_BOSUN_REVIEW_MODEL: 'separate review model', LEEBOARD_BOSUN_REVIEW_RUNNER: 'codex',
-      LEEBOARD_BOSUN_REVIEW_THINKING: 'high', LEEBOARD_BOSUN_DECISIONS_TO: 'project:leeboard',
-      REVIEW_JSON: JSON.stringify({ requestChanged: true, requestId: 'request-owner-decisions-0001' }),
-      ...overrides,
-    },
-  });
-  const calls: { program: string; args: string[]; cwd: string }[] = readFileSync(callsFile, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
-  return { result, calls, store };
+  const env = {
+    ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS_FILE: callsFile, LEEBOARD_HOME: store, REPLY_SCRIPT: replyScript,
+    LEEBOARD_BOSUN_MODEL: 'full-model', LEEBOARD_BOSUN_RUNNER: 'claude', LEEBOARD_BOSUN_THINKING: 'low',
+    LEEBOARD_BOSUN_REVIEW_MODEL: 'separate review model', LEEBOARD_BOSUN_REVIEW_RUNNER: 'codex',
+    LEEBOARD_BOSUN_REVIEW_THINKING: 'high', LEEBOARD_BOSUN_DECISIONS_TO: 'project:leeboard',
+    REVIEW_JSON: JSON.stringify({ requestChanged: true, requestId: 'request-owner-decisions-0001' }),
+    ...overrides,
+  };
+  const calls = (): { program: string; args: string[]; cwd: string }[] => existsSync(callsFile)
+    ? readFileSync(callsFile, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)) : [];
+  return { script: join(deploy, 'bosun-daily.sh'), options: { cwd: bin, env }, calls, store };
+}
+
+function daily(overrides?: NodeJS.ProcessEnv) {
+  const { script, options, calls, store } = dailyFixture(overrides);
+  const result = spawnSync('bash', [script], { ...options, encoding: 'utf8', timeout: 5_000 });
+  return { result, calls: calls(), store };
 }
 
 describe('daily deployment', () => {
@@ -974,28 +990,61 @@ describe('daily deployment', () => {
     const { result, calls, store } = daily();
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ requestChanged: true, requestId: 'request-owner-decisions-0001' });
-    expect(result.stderr).toBe(idle);
-    expect(calls.map(({ program }) => program)).toEqual(['node', 'node', 'node', 'notify-send', 'git', 'git', 'git', 'git']);
+    expect(result.stderr).toBe('');
+    expect(calls.map(({ program }) => program)).toEqual(['node', 'systemctl', 'node', 'node', 'notify-send', 'git', 'git', 'git', 'git']);
     expect(calls[0]!.args).toEqual([CLI, 'bosun', '--full', '--if-changed', '--runner', 'claude',
       '--model', 'full-model', '--thinking', 'low', '--timeout', '30']);
-    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'codex',
+    expect(calls[1]!.args).toEqual(replyStartArgs);
+    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'codex',
       '--model', 'separate review model', '--thinking', 'high']);
-    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'codex',
+    expect(calls[3]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'codex',
       '--model', 'separate review model', '--decisions-to', 'project:leeboard', '--thinking', 'high']);
-    expect(calls[3]!.args).toEqual(['Bosun owner review', 'Request: request-owner-decisions-0001']);
-    expect(calls.slice(4).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
-    expect(calls.slice(4).every(({ cwd }) => cwd === store)).toBe(true);
+    expect(calls[4]!.args).toEqual(['Bosun owner review', 'Request: request-owner-decisions-0001']);
+    expect(calls.slice(5).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
+    expect(calls.slice(5).every(({ cwd }) => cwd === store)).toBe(true);
   });
 
   it('runs the reply backstop and review after quick maintenance and defaults both runners to pi', () => {
     const { result, calls } = daily({ LEEBOARD_BOSUN_MODEL: '', LEEBOARD_BOSUN_REVIEW_RUNNER: '', LEEBOARD_BOSUN_REVIEW_THINKING: '' });
     expect(result.status, result.stderr).toBe(0);
     expect(calls[0]!.args).toEqual([CLI, 'bosun']);
-    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'pi',
+    expect(calls[1]!.args).toEqual(replyStartArgs);
+    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'pi',
       '--model', 'separate review model']);
-    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'pi',
+    expect(calls[3]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'pi',
       '--model', 'separate review model', '--decisions-to', 'project:leeboard']);
   });
+
+  it('joins a path-triggered activation before review without starting a second apply process', async () => {
+    const activatingUnit = readFileSync(join(deploy, 'leeboard-bosun-replies.path.in'), 'utf8').match(/^Unit=(.+)$/m)?.[1];
+    const { script, options, calls } = dailyFixture({ ACTIVATING_UNIT: activatingUnit });
+    const replies = spawn(replyScript, [], { ...options, env: { ...options.env, HOLD_APPLY: '1' },
+      stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
+    const repliesDone = once(replies, 'close');
+    try {
+      await vi.waitFor(() => expect(calls()[0]?.args[2]).toBe('--apply-replies'), { timeout: 5_000 });
+      const backstop = spawn('bash', [script], { ...options, stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
+      const dailyDone = once(backstop, 'close');
+      try {
+        await vi.waitFor(() => expect(calls()[2]).toBeDefined(), { timeout: 5_000 });
+        expect(calls()[2]).toMatchObject({ program: 'systemctl', args: replyStartArgs });
+        expect(calls().map(({ args }) => args[2])).toEqual(['--apply-replies', '--full', activatingUnit]);
+        replies.stdin.end();
+        const [status] = await repliesDone;
+        expect(status).toBe(0);
+        backstop.stdin.end(String(status));
+        expect(await dailyDone).toEqual([0, null]);
+        expect(calls().slice(0, 4).map(({ args }) => args[2])).toEqual(['--apply-replies', '--full', activatingUnit, '--review']);
+        expect(calls().filter(({ args }) => args[2] === '--apply-replies')).toHaveLength(1);
+      } finally {
+        backstop.stdin.destroy();
+        await dailyDone;
+      }
+    } finally {
+      replies.stdin.end();
+      await repliesDone;
+    }
+  }, 30_000);
 
   it('skips the reply backstop and review without a review model and still publishes the store', () => {
     const { result, calls, store } = daily({ LEEBOARD_BOSUN_REVIEW_MODEL: '' });
@@ -1019,13 +1068,12 @@ describe('daily deployment', () => {
   ] as const)('preserves status and git sequence for %s', (_description, env, status, notified) => {
     const { result, calls } = daily(env);
     expect(result.status, result.stderr).toBe(status);
-    expect(calls.slice(0, 3).map(({ args }) => args[2])).toEqual(['--full', '--apply-replies', '--review']);
+    expect(calls.slice(0, 4).map(({ args }) => args[2])).toEqual(['--full', replyStartArgs[2], '--apply-replies', '--review']);
     expect(calls.some(({ program }) => program === 'notify-send')).toBe(notified);
     expect(calls.filter(({ program }) => program === 'git').map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
   });
 });
 
-const deploy = join(import.meta.dirname, '..', 'deploy');
 const deployRequest = 'request-owner-decisions-1234';
 
 function repliesJob(overrides: NodeJS.ProcessEnv = {}) {

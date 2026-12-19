@@ -19,8 +19,9 @@ else
 fi
 
 if [ -n "${LEEBOARD_BOSUN_REVIEW_MODEL:-}" ]; then
+  # Wait for the same oneshot the path unit starts, joining any activation in progress.
   replies_status=0
-  "$repo/deploy/bosun-replies.sh" >&2 || replies_status=$?
+  systemctl --user start leeboard-bosun-replies.service >&2 || replies_status=$?
   if [ "$status" -eq 0 ]; then status=$replies_status; fi
 
   review=(bosun --review --json --timeout 30 --runner "${LEEBOARD_BOSUN_REVIEW_RUNNER:-pi}"
