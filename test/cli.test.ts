@@ -265,6 +265,25 @@ describe('commands', () => {
     expect(await lb(tempDir(), ['add', ...flags])).toEqual({ code: 1, out: '', err: 'lb: usage: lb add <kind>\n' });
   });
 
+  it('leaves the hold and log unchanged when release gets a surplus argument', async () => {
+    const home = tempDir('lb-home-');
+    const run = (...args: string[]) => lb(home, args, { env: sessionA });
+    const created = await run('hold', '--title', 'No runs', '--release', 'Approved', '--scope', 'global', '--json');
+    expect(created).toMatchObject({ code: 0, err: '' });
+    const { id } = JSON.parse(created.out) as { id: string };
+    const paths = [join(home, 'global', 'entries', `${id}.md`), join(home, 'log.jsonl')];
+    const snapshot = () => paths.map((path) => readFileSync(path));
+    const before = snapshot();
+
+    expect(await run('release', id, 'extra-id')).toEqual({
+      code: 1, out: '', err: "lb: too many positional arguments for 'lb release' (expected at most 1)\n",
+    });
+    expect(snapshot()).toEqual(before);
+    const shown = await run('show', id, '--json');
+    expect(shown).toMatchObject({ code: 0, err: '' });
+    expect(JSON.parse(shown.out).status).toBe('active');
+  });
+
   it.each(['hold', 'grant', 'handoff', 'request'])('%s resolves identity before validating creation fields', async (command) => {
     const home = join(tempDir('lb-parent-'), 'store');
     expect(await lb(home, [command, '--origin', 'invalid'])).toEqual({
@@ -602,6 +621,29 @@ describe('lb review', () => {
     expect(readReviewCursor(home)).toBe(logSize(home));
     expect(await lb(home, ['review'])).toEqual({ code: 0, out: '', err: '' });
     expect(await lb(home, ['review', '--json'])).toEqual({ code: 0, out: '', err: '' });
+  });
+
+  it('leaves the review cursor and pending digest unchanged when --mark-seen gets a surplus argument', async () => {
+    const home = tempDir('lb-home-');
+    const run = (...args: string[]) => lb(home, args, { env: sessionA });
+    expect((await run('add', 'rule', '--title', 'Already reviewed', '--scope', 'global')).code).toBe(0);
+    expect((await run('review', '--mark-seen')).code).toBe(0);
+    const cursorPath = join(home, 'state', 'review.json');
+    const before = readFileSync(cursorPath);
+
+    const added = await run('add', 'rule', '--title', 'Pending review', '--scope', 'global', '--json');
+    expect(added).toMatchObject({ code: 0, err: '' });
+    const { id } = JSON.parse(added.out) as { id: string };
+    const digest = await run('review', '--json');
+    expect(digest).toMatchObject({ code: 0, err: '' });
+    const { new: pending } = JSON.parse(digest.out) as { new: { id: string }[] };
+    expect(pending.map((item) => item.id)).toEqual([id]);
+
+    expect(await run('review', '--mark-seen', 'extra', '--json')).toEqual({
+      code: 1, out: '', err: "lb: too many positional arguments for 'lb review' (expected at most 0)\n",
+    });
+    expect(readFileSync(cursorPath)).toEqual(before);
+    expect(await run('review', '--json')).toEqual(digest);
   });
 
   it('groups later changes and closures, with brief and delta independent of owner review', async () => {
@@ -1009,6 +1051,30 @@ describe('the built CLI (spawned)', () => {
     const shown = (await lb(home, ['show', id])).out;
     expect(shown).toMatch(/## Reply \([^)]*\)\nline one\nline two\n/);
     expect(shown).not.toMatch(/\n-\n/);
+  });
+
+  it('rejects a surplus argument without waiting for stdin with --body -', async () => {
+    const home = join(tempDir('lb-parent-'), 'store');
+    const args = ['add', 'reference', 'extra', '--title', 'From stdin', '--body', '-', '--harness', 'pi', '--session', 'arity'];
+    const result = await new Promise<LbResult>((resolve, reject) => {
+      const child = spawn(process.execPath, [CLI, ...args], {
+        cwd: tempDir('lb-cwd-'),
+        env: { ...process.env, LEEBOARD_HOME: home },
+        stdio: 'pipe',
+        timeout: 4_000,
+      });
+      // Leave stdin open and empty so a read would block.
+      let out = '';
+      let err = '';
+      child.stdout.setEncoding('utf8').on('data', (chunk) => (out += chunk));
+      child.stderr.setEncoding('utf8').on('data', (chunk) => (err += chunk));
+      child.once('error', reject);
+      child.once('close', (code) => resolve({ code: code ?? -1, out, err }));
+    });
+    expect(result).toEqual({
+      code: 1, out: '', err: "lb: too many positional arguments for 'lb add' (expected at most 1)\n",
+    });
+    expect(existsSync(home)).toBe(false);
   });
 
   it('writes stdout and stderr and exits with the code of the command', () => {
