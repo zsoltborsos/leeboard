@@ -12,9 +12,12 @@ function hasTitle(question: string, title: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, 'iu').test(question);
 }
 
-function decisionEvidence(question: string, entries: Entry[]): string[] {
-  const describe = (matches: Entry[], label: string) => matches.length === 1 ? serializeEntry(matches[0]!)
-    : `${label}: ${matches.length === 0 ? 'no matching entry' : 'ambiguous entry'}`;
+function decisionEvidence(question: string, entries: Entry[], requestId: string): string[] {
+  const describe = (matches: Entry[], label: string) => {
+    if (matches.length !== 1) return `${label}: ${matches.length === 0 ? 'no matching entry' : 'ambiguous entry'}`;
+    const match = matches[0]!;
+    return match.id === requestId ? `[${requestId}] See the Decisions request summary above.` : serializeEntry(match);
+  };
   const ids = decisionEntryIds(question);
   if (ids.length > 0) return ids.map((id) => describe(entries.filter((entry) => entry.id === id), id));
 
@@ -47,7 +50,8 @@ export function renderApplyPrompt(template: string, batch: Pick<PendingOwnerRepl
     '## New eligible owner replies',
     ...replies.map(({ timestamp, harness, session, text }) => fenced(`Reply (${timestamp}, ${harness}/${session})\n${text}`)),
     '## Entries named by the questions',
-    ...questions.map((question, i) => `### Question ${i + 1}\n\n${decisionEvidence(question, entries).map(fenced).join('\n')}`),
+    ...questions.map((question, i) =>
+      `### Question ${i + 1}\n\n${decisionEvidence(question, entries, request.id).map(fenced).join('\n')}`),
   ].join('\n\n').trimEnd() + '\n';
   return { prompt, questionCount: questions.length };
 }
