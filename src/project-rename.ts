@@ -28,6 +28,15 @@ export function renameProject(ctx: Ctx, from: string, to: string, path?: string)
     // A file lb cannot parse would be left behind and keep the old folder alive.
     const [unreadable] = listEntriesWithDiagnostics(ctx.home, [oldScope]).unreadable;
     if (unreadable) fail(`cannot rename project '${from}': unreadable entry file ${unreadable.path}; fix or remove it first`);
+
+    // Entry scans skip dotfiles, but cleanup rejects any remaining .md name.
+    const oldDir = projectDir(ctx.home, from);
+    const entriesDir = join(oldDir, 'entries');
+    if (existsSync(entriesDir)) {
+      const hidden = readdirSync(entriesDir).find((name) => name.startsWith('.') && name.endsWith('.md'));
+      if (hidden) fail(`cannot rename project '${from}': hidden Markdown file ${join(entriesDir, hidden)}; remove or rename it first`);
+    }
+
     for (const entry of store.entries()) {
       if (entry.scope !== oldScope && entry.to !== oldScope) continue;
       const previousScope = entry.scope;
@@ -44,8 +53,6 @@ export function renameProject(ctx: Ctx, from: string, to: string, path?: string)
       remotes: [...new Set(old.remotes)],
     };
     writeProject(ctx.home, renamed);
-    const oldDir = projectDir(ctx.home, from);
-    const entriesDir = join(oldDir, 'entries');
     if (existsSync(entriesDir) && readdirSync(entriesDir).some((name) => name.endsWith('.md'))) {
       throw new Error(`entries are left in ${entriesDir}; nothing was removed`);
     }
