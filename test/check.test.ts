@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { check, checkCommand, renderCheck } from '../src/commands/check.js';
 import { createEntry, releaseHold } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
 import { addProject } from '../src/projects.js';
 import { scopeDir, writeEntry } from '../src/store.js';
+import { readUsage } from '../src/usage.js';
 import { lb, makeRepo, sampleEntry, tempDir } from './helpers.js';
 
 function world(now = '2026-10-17T14:02:11Z') {
@@ -63,7 +64,7 @@ describe('check', () => {
 
   it('reports the project it was asked in, and records nothing', () => {
     const { ctx, home } = world();
-    expect(check(ctx, 'deploy')).toEqual({ project: 'alpha', holds: [], unreadable: [] });
+    expect(check(ctx, 'deploy')).toEqual({ project: 'alpha', holds: [], unreadable: [], unreadableDirectories: [], blocked: false });
     expect(existsSync(join(home, 'state'))).toBe(false);
   });
 
@@ -152,6 +153,37 @@ describe('check', () => {
 });
 
 describe('check command output', () => {
+  it.each(['global', 'machine', 'project:alpha'])('blocks when the entries directory in %s cannot be scanned', async (scope) => {
+    const { home, repo } = world();
+    const path = scopeDir(home, scope);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'not a directory');
+    const run = (...flags: string[]) => lb(home, ['check', '--blocks', 'push', ...flags], { cwd: repo });
+
+    const plain = await run();
+    expect(plain).toMatchObject({ code: 3, err: '' });
+    expect(plain.out).toContain(`- ${path} — could not scan entries directory: `);
+    expect(plain.out).toMatch(/ENOTDIR|not a directory/i);
+    const json = await run('--json');
+    expect(json).toMatchObject({ code: 3, err: '' });
+    expect(JSON.parse(json.out)).toEqual([
+      { kind: 'unreadable-directory', path, scope, error: expect.stringMatching(/ENOTDIR|not a directory/i) },
+    ]);
+    expect(readUsage(home)).toEqual([
+      expect.objectContaining({ command: 'check', tag: 'push', blocked: true, holds: [] }),
+      expect.objectContaining({ command: 'check', tag: 'push', blocked: true, holds: [] }),
+    ]);
+    expect(await lb(home, ['list', '--scope', scope, '--json'], { cwd: repo }))
+      .toEqual({ code: 0, out: '[]\n', err: '' });
+
+    rmSync(path);
+    const other = scopeDir(home, 'project:beta');
+    mkdirSync(dirname(other), { recursive: true });
+    writeFileSync(other, 'out of scope');
+    expect(await run()).toEqual({ code: 0, out: '', err: '' });
+    expect(await run('--json')).toEqual({ code: 0, out: '[]\n', err: '' });
+  });
+
   it.each([false, true])('returns exact clear output (json=%s)', (json) => {
     const { ctx } = world();
     expect(checkCommand(ctx, { tag: 'push', json }))
@@ -184,7 +216,7 @@ describe('check command output', () => {
       .toEqual({ code: 3, stdout: json ? JSON.stringify(expected) + '\n' : `- ${path} — could not be parsed: entry has no frontmatter — fix or remove this file\n`, stderr: '' });
   });
 
-  it.each([false, true])('returns holds before unreadable files exactly (json=%s)', (json) => {
+  it.each([false, true])('appends file and directory diagnostics in order after holds (json=%s)', (json) => {
     const { ctx, home } = world();
     const hold = createEntry(ctx, { kind: 'hold', title: 'Freeze', release: 'told', blocks: ['push'] });
     const dir = scopeDir(home, 'project:alpha');
@@ -206,5 +238,21 @@ describe('check command output', () => {
       `- ${path} — could not be parsed: entry has no frontmatter — fix or remove this file\n`;
     expect(checkCommand(ctx, { tag: 'push', json }))
       .toEqual({ code: 3, stdout: json ? JSON.stringify(expected) + '\n' : text, stderr: '' });
+
+    const broken = scopeDir(home, 'global');
+    mkdirSync(dirname(broken), { recursive: true });
+    writeFileSync(broken, 'not a directory');
+    const mixed = checkCommand(ctx, { tag: 'push', json });
+    expect(mixed).toMatchObject({ code: 3, stderr: '' });
+    if (json) {
+      expect(JSON.parse(mixed.stdout)).toEqual([
+        ...expected,
+        { kind: 'unreadable-directory', path: broken, scope: 'global', error: expect.stringMatching(/ENOTDIR|not a directory/i) },
+      ]);
+    } else {
+      const prefix = `${text}- ${broken} — could not scan entries directory: `;
+      expect(mixed.stdout.startsWith(prefix)).toBe(true);
+      expect(mixed.stdout.slice(prefix.length)).toMatch(/^[^\n]*(?:ENOTDIR|not a directory)[^\n]*\n$/i);
+    }
   });
 });

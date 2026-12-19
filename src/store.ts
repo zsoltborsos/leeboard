@@ -66,10 +66,15 @@ export function allScopes(home: string): string[] {
   return ['global', 'machine', ...projectNames(home).map(projectScope)];
 }
 
-function entryFiles(home: string, scope: string): string[] {
+function entryFiles(home: string, scope: string, onUnreadableDirectory?: (failure: UnreadableEntriesDirectory) => void): string[] {
+  let path: string | undefined;
   try {
-    return readdirSync(scopeDir(home, scope)).filter((name) => name.endsWith('.md') && !name.startsWith('.'));
-  } catch {
+    path = scopeDir(home, scope);
+    return readdirSync(path).filter((name) => name.endsWith('.md') && !name.startsWith('.'));
+  } catch (error) {
+    if (onUnreadableDirectory && path !== undefined && (error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') {
+      onUnreadableDirectory({ path, scope, error: error instanceof Error ? error.message : String(error) });
+    }
     return [];
   }
 }
@@ -285,16 +290,26 @@ export interface UnreadableEntryFile {
   error: string;
 }
 
-/** The same tolerant scan as `listEntries`, including individual read/parse failures. */
+export interface UnreadableEntriesDirectory {
+  path: string;
+  scope: string;
+  error: string;
+}
+
+/**
+ * The same tolerant scan as `listEntries`, including individual read/parse failures.
+ * The optional callback reports directory read failures other than ENOENT.
+ */
 export function listEntriesWithDiagnostics(
   home: string,
   scopes: string[] = allScopes(home),
   idFilter: (id: string) => boolean = () => true,
+  onUnreadableDirectory?: (failure: UnreadableEntriesDirectory) => void,
 ): { entries: Entry[]; unreadable: UnreadableEntryFile[] } {
   const entries: Entry[] = [];
   const unreadable: UnreadableEntryFile[] = [];
   for (const scope of scopes) {
-    for (const file of entryFiles(home, scope)) {
+    for (const file of entryFiles(home, scope, onUnreadableDirectory)) {
       if (!idFilter(file.slice(0, -'.md'.length))) continue;
       const path = join(scopeDir(home, scope), file);
       try {
