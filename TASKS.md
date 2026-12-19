@@ -7,15 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T15 Refuse `lb project` flags and arguments a subcommand does not use
-- Status: doing
-- Updated: 2026-12-19
-- Summary: Fix KI-11: reject `--remote` outside `add`, `--path` on `list`, and extra positional arguments, before any store change.
-
-**Evidence:** KI-11 in `docs/known-issues.md`. Helmraiser task `project-subcommand-argument-validation` (from a scout draft).
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T16 Keep consumed replies out of self-cited Bosun apply prompts
 - Status: doing
 - Updated: 2026-12-19

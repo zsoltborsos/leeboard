@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-19 (main @ fbc35f4)
+As of: 2026-12-19 (main @ 5dc2674)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -61,7 +61,7 @@ recheck on an idle machine (see `TASKS.md`).
   entries for good, logging one body-free `purged` line; refused to Bosun and Helmraiser,
   and for ids an active entry still cites (`docs/design.md` section 4.1).
   `lb project remove <name>` unregisters a project with no entries left; `--path` drops
-  stale paths.
+  stale paths. `lb project` refuses flags and extra arguments a subcommand does not use.
 - **Actor policy.** Permissions live in `src/policy.ts`; project rename, like purge
   and project remove, is refused to Bosun and Helmraiser before writes.
   The `external` harness (a tool writing for an outside person) may create requests
@@ -106,9 +106,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 1,959 tests pass, including identity/validation ordering and
+Build, typecheck and all 1,968 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(1,957 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(1,966 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two

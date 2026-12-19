@@ -131,16 +131,21 @@ Owner replies are matched to lifecycle log events by timestamp, harness and sess
 
 `lb reply` always logs the event, so the unmatched cases need a hand-edited or damaged store.
 
-## KI-11 — `lb project` silently ignores flags and arguments it does not use
-- **Status:** open
+## KI-11 — `lb project` silently ignored flags and arguments it does not use
+- **Status:** fixed
 - **Severity:** medium
 - **Discovered:** 2026-12-19
 - **Updated:** 2026-12-19
-- **Summary:** The CLI accepts `--path` and `--remote` for every `lb project` subcommand, but `remove` and `rename` ignore `--remote`, `list` ignores both, and `add`, `rename` and `list` ignore extra positional arguments.
+- **Summary:** `lb project remove <name> --remote <url>` ignored `--remote` and removed the whole project; other subcommands also ignored flags and extra arguments.
 
-The dangerous case is `lb project remove <name> --remote <url>`: `--remote` is dropped, no
-`--path` is given, so the whole project is removed instead of the command being refused. Found
-by Helmraiser's idle scout.
+The CLI accepted `--path` and `--remote` for every `lb project` subcommand, but `remove` and
+`rename` ignored `--remote`, `list` ignored both, and `add`, `rename` and `list` ignored extra
+positional arguments. With `--remote` dropped and no `--path`, `remove` took the whole-project
+path instead of refusing. Found by Helmraiser's idle scout.
+
+**Resolution:** `projectCommand` refuses each of these with exit 1 before resolving identity
+or touching the store. `test/project-command.test.ts` covers every case and checks that the
+registry is unchanged.
 
 ## KI-12 — Citations to entries whose title has no ASCII slug go unrecognized
 - **Status:** open
