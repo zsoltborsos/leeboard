@@ -1,7 +1,7 @@
 import type { Ctx } from '../context.js';
 import type { Kind, Status } from '../entry.js';
 import { describeHold } from '../format.js';
-import { latestChanges, logSize, readCursor, readLogSince, writeCursor } from '../log.js';
+import { latestChanges, logCompleteEnd, readCursor, readLogSince, writeCursor } from '../log.js';
 import { addressedToMe, viewFor } from '../scope.js';
 import { annotateSuccessors, successorArrow, type SuccessorFields, withoutCurrent } from '../successor.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
@@ -21,14 +21,14 @@ export interface DeltaItem extends SuccessorFields {
  * Changes since this session's cursor that apply here: scopes in play for the cwd, or
  * handoffs/requests addressed to this project, session or harness. Skips the session's own
  * changes, keeps the latest event per entry, and moves the cursor to the end of what it read.
- * A session with no cursor starts at the end of the log.
+ * A session with no cursor starts after the last complete log line.
  */
 export function delta(ctx: Ctx): DeltaItem[] {
   const { session } = ctx.identity;
   if (!session) return [];
   const cursor = readCursor(ctx.home, session);
   if (cursor === null) {
-    writeCursor(ctx.home, session, logSize(ctx.home));
+    writeCursor(ctx.home, session, logCompleteEnd(ctx.home));
     return [];
   }
 

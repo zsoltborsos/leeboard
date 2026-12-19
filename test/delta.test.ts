@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { brief } from '../src/commands/brief.js';
 import { delta, deltaCommand, renderDelta } from '../src/commands/delta.js';
@@ -276,6 +276,31 @@ describe('delta', () => {
 
     const later = createEntry(A, { kind: 'rule', title: 'After B started' });
     expect(lines(B)).toBe(`- [${later.id}] rule created: After B started\n`);
+  });
+
+  it('preserves an unfinished log record when bootstrapping via delta', () => {
+    const { home, B, as } = world();
+    const writer = as('writer-é', 'claude-code');
+    const log = join(home, 'log.jsonl');
+    createEntry(writer, { kind: 'rule', scope: 'global', title: 'Already seen' });
+    const boundary = logSize(home);
+    const next = createEntry(writer, { kind: 'rule', scope: 'global', title: 'Still arriving' });
+    const complete = readFileSync(log);
+    const character = complete.indexOf(Buffer.from('é'), boundary);
+    expect(character).toBeGreaterThanOrEqual(boundary);
+    const split = character + 1;
+    writeFileSync(log, complete.subarray(0, split));
+    expect(logSize(home)).toBe(split);
+
+    expect(deltaCommand(B, { json: true })).toEqual({ code: 0, stdout: '', stderr: '' });
+    expect(readCursor(home, 'B')).toBe(boundary);
+    expect(delta(B)).toEqual([]);
+    expect(readCursor(home, 'B')).toBe(boundary);
+
+    appendFileSync(log, complete.subarray(split));
+    expect(delta(B).map((item) => item.id)).toEqual([next.id]);
+    expect(readCursor(home, 'B')).toBe(complete.length);
+    expect(delta(B)).toEqual([]);
   });
 
   it("shows another session's hold with its release condition, once", () => {

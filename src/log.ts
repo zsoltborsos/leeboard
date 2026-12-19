@@ -64,6 +64,34 @@ export function logSize(home: string): number {
   }
 }
 
+/** Byte offset after the last newline in a single size snapshot, or zero if none. */
+export function logCompleteEnd(home: string): number {
+  let fd: number | undefined;
+  try {
+    fd = openSync(logPath(home), 'r');
+    let end = fstatSync(fd).size;
+    const buffer = Buffer.allocUnsafe(MAX_LINE_BYTES);
+    while (end > 0) {
+      const start = Math.max(0, end - MAX_LINE_BYTES);
+      const length = end - start;
+      let filled = 0;
+      while (filled < length) {
+        const bytes = readSync(fd, buffer, filled, length - filled, start + filled);
+        if (bytes === 0) return 0;
+        filled += bytes;
+      }
+      const newline = buffer.subarray(0, length).lastIndexOf(0x0a);
+      if (newline !== -1) return start + newline + 1;
+      end = start;
+    }
+    return 0;
+  } catch {
+    return 0;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 function isLogLine(value: unknown): value is LogLine {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const { ts, id, kind, scope, event, status, harness, session, revision } = value as Record<string, unknown>;
