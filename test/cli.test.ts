@@ -95,6 +95,7 @@ describe('exit codes and errors', () => {
     ['-v', 'init'],
     ['frobnicate', '--version'],
     ['--version', '--json'],
+    ['release', 'sample-id', 'extra', '--version'],
   ])('prints the package version without accessing the store: %j', async (...args) => {
     const { version } = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -106,7 +107,9 @@ describe('exit codes and errors', () => {
 
   it('preserves help precedence over version', async () => {
     const home = join(tempDir('lb-parent-'), 'store');
-    expect(await lb(home, ['--help', '--version'])).toEqual(await lb(home, ['--help']));
+    const help = await lb(home, ['--help']);
+    expect(await lb(home, ['--help', '--version'])).toEqual(help);
+    expect(await lb(home, ['release', 'sample-id', 'extra', '--help', '--version'])).toEqual(help);
   });
 
   it('2 for credential-like text: names the field, never echoes the value, writes nothing', async () => {
@@ -265,6 +268,21 @@ describe('commands', () => {
     expect(await lb(tempDir(), ['add', ...flags])).toEqual({ code: 1, out: '', err: 'lb: usage: lb add <kind>\n' });
   });
 
+  it.each([
+    ['revise', 'id'],
+    ['release', 'id'],
+    ['ack', 'id'],
+    ['close', 'id'],
+    ['reply', 'id'],
+    ['revoke', 'id'],
+    ['show', 'id'],
+    ['supersede', 'old-id'],
+  ])('preserves the missing-argument error for %s', async (command, arg) => {
+    expect(await lb(tempDir(), [command], { env: sessionA })).toEqual({
+      code: 1, out: '', err: `lb: usage: lb ${command} <${arg}>\n`,
+    });
+  });
+
   it('leaves the hold and log unchanged when release gets a surplus argument', async () => {
     const home = tempDir('lb-home-');
     const run = (...args: string[]) => lb(home, args, { env: sessionA });
@@ -355,6 +373,10 @@ describe('commands', () => {
     expect((await lb(home, ['list', '--kind', 'rule'])).out).toMatch(/^- \[rule-use-pipefail-[0-9a-f]{4}\] active global: Use pipefail\n$/);
     expect((await lb(home, ['search', 'HIDES'])).out).toContain('Use pipefail');
     expect((await lb(home, ['search', 'nothing like this'])).out).toBe('');
+    const multiword = await lb(home, ['search', 'TAIL', 'HIDES']);
+    expect(multiword).toMatchObject({ code: 0, err: '' });
+    expect(multiword.out).toContain('Use pipefail');
+    expect(multiword).toEqual(await lb(home, ['search', 'TAIL HIDES']));
   });
 
   it('project add and list, with --json', async () => {
