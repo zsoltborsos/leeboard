@@ -172,6 +172,19 @@ describe('lb purge <id>', () => {
     expect(readFileSync(join(home, 'log.jsonl'), 'utf8')).toBe(before);
   });
 
+  it('refuses to purge an entry with a fallback slug that an active entry cites', async () => {
+    const home = tempDir();
+    const cited = await added(home, ['reference', '--title', '日本語', '--scope', 'machine']);
+    const citing = await added(home, ['rule', '--title', 'Back up first', '--body', `See ${cited}.`, '--scope', 'global']);
+    const before = readFileSync(join(home, 'log.jsonl'), 'utf8');
+
+    const result = await lb(home, ['purge', cited], { env: ME });
+    expect(result.code).toBe(EXIT.BAD_TRANSITION);
+    expect(result.err).toContain(`${cited} is cited by ${citing}`);
+    expect(existsSync(entryPath(home, 'machine', cited))).toBe(true);
+    expect(readFileSync(join(home, 'log.jsonl'), 'utf8')).toBe(before);
+  });
+
   it('purges entries that cite each other in one call', async () => {
     const home = tempDir();
     const a = await added(home, ['reference', '--title', 'Retired tool lives here', '--scope', 'machine']);
