@@ -1,6 +1,6 @@
 # Leeboard — Tasks
 <!-- state-files: 1 -->
-Next free ID: T11
+Next free ID: T15
 
 Only current, evidence-backed work belongs here. Remove completed tasks rather than
 keeping a history; `CURRENT_STATE.md` and git record what landed.
@@ -23,6 +23,42 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 **Evidence:** KI-9 in `docs/known-issues.md`. Helmraiser task `bosun-revoke-apply-only`, after T9
 (both edit the design notes). The nightly review and reply timer stay off until both land.
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T11 Keep changes made during a full Bosun pass eligible for the next pass
+- Status: doing
+- Updated: 2026-12-19
+- Summary: Save the log offset from before a full pass, so entries written while it runs are not skipped by the next `--if-changed` run.
+
+**Evidence:** `bosunFull` stores the log size after its agent exits, and `fullPassNeeded` looks only past that offset. Helmraiser task `bosun-full-preserve-inflight-changes` (from a scout draft).
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T12 Skip corrupt change-log records that are valid JSON
+- Status: doing
+- Updated: 2026-12-19
+- Summary: Validate each change-log record's shape, so a line such as `null` no longer makes `lb review` fail.
+
+**Evidence:** `readLogSince` catches JSON syntax errors but casts every parsed value to a log record unchecked. Helmraiser task `log-reject-invalid-record-shapes` (from a scout draft).
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T13 Correct the Node minimum in AGENTS.md
+- Status: doing
+- Updated: 2026-12-19
+- Summary: AGENTS.md says Node 25; `package.json` requires Node 26 or later.
+
+**Evidence:** Helmraiser task `docs-agent-node-minimum` (from a scout draft).
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T14 Explain in CLI help why hold checks and project removal can refuse
+- Status: doing
+- Updated: 2026-12-19
+- Summary: The help understates when `lb check` exits 3 and when `lb project remove` refuses.
+
+**Evidence:** Helmraiser task `docs-cli-help-check-and-project-remove` (from a scout draft).
 
 **Acceptance:** the task's verify steps and every gate pass.
 
