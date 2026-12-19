@@ -1,9 +1,9 @@
 import * as childProcess from 'node:child_process';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Entry } from '../src/entry.js';
+import { type Entry, summarize } from '../src/entry.js';
 import { APPLY_PROMPT_TEMPLATE, parseApplyReport, renderApplyPrompt } from '../src/bosun/apply-prompt.js';
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../src/bosun/review-prompt.js';
 import { finishApplyReplies, finishOwnerReview, readOpenDecisionsRequest, readPendingOwnerReplies } from '../src/bosun/owner-decisions.js';
@@ -373,6 +373,70 @@ describe('pending owner replies', () => {
     const replacement = finishOwnerReview(finish, 'any', ask('Replacement?'), 300);
     expect(replacement.requestId).not.toBe(requestId);
     expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: replacement.requestId, cutoff: 300 });
+  });
+});
+
+describe('lb reply trigger marker', () => {
+  function replyWorld() {
+    const { home, owner, finish } = world();
+    const { requestId } = finishOwnerReview(finish, 'any', ask('Question?'), 0);
+    const marker = join(home, 'state', 'bosun', 'reply-waiting.json');
+    const reply = (id: string, harness = 'pi', body = 'Keep it.') => lb(home,
+      ['reply', id, '--harness', harness, '--session', 'owner', '--body', body, '--json'], { cwd: owner.cwd });
+    return { home, owner, requestId: requestId!, marker, reply };
+  }
+
+  it('writes the logged reply timestamp and atomically replaces the marker on another reply', async () => {
+    const { home, requestId, marker, reply } = replyWorld();
+    expect(existsSync(marker)).toBe(false);
+    const check = async (id: string) => {
+      const offset = logSize(home);
+      expect(await reply(id)).toMatchObject({ code: 0, err: '' });
+      const { lines } = readLogSince(home, offset);
+      expect(lines).toMatchObject([{ event: 'updated', id: requestId, harness: 'pi', session: 'owner' }]);
+      expect(JSON.parse(readFileSync(marker, 'utf8'))).toEqual({ requestId, ts: lines[0]!.ts });
+    };
+    await check(requestId);
+    const inode = statSync(marker).ino;
+    await check(requestId.slice(0, -2));
+    expect(statSync(marker).ino).not.toBe(inode);
+  });
+
+  it('does not mark an owner reply to an unrelated request', async () => {
+    const { owner, marker, reply } = replyWorld();
+    const other = createEntry(owner, { kind: 'request', scope: 'global', title: 'Unrelated', to: 'any' });
+    expect(await reply(other.id)).toMatchObject({ code: 0, err: '' });
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it.each([['bosun', 0], ['helmraiser', 0], ['external', 6]] as const)(
+    'does not mark a reply from %s', async (harness, code) => {
+      const { requestId, marker, reply } = replyWorld();
+      expect((await reply(requestId, harness)).code).toBe(code);
+      expect(existsSync(marker)).toBe(false);
+    },
+  );
+
+  it('does not mark a failed reply to a closed decisions request', async () => {
+    const { owner, requestId, marker, reply } = replyWorld();
+    closeRequest(owner, requestId);
+    expect((await reply(requestId)).code).toBe(5);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('warns once without undoing the saved reply or changing the summary when the marker write fails', async () => {
+    const { home, requestId, marker, reply } = replyWorld();
+    mkdirSync(marker); // An atomic rename onto a directory fails after the reply is logged.
+    const offset = logSize(home);
+    const result = await reply(requestId, 'pi', 'Saved reply.');
+    expect(result.code).toBe(0);
+    const entry = findEntry(home, requestId);
+    expect(result.out).toBe(JSON.stringify(summarize(entry)) + '\n');
+    expect(result.err).toMatch(/^lb: warning: [^\n]*reply-waiting\.json[^\n]*\n$/);
+    expect(entry.body).toContain('Saved reply.');
+    expect(readLogSince(home, offset).lines).toMatchObject([
+      { event: 'updated', id: requestId, ts: entry.updated, harness: 'pi', session: 'owner' },
+    ]);
   });
 });
 

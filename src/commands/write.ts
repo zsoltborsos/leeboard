@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { markOwnerReplyWaiting } from '../bosun/owner-decisions.js';
 import { ackHandoff, closeRequest, createEntry, releaseHold, replyToRequest, reviseEntry, revokeEntry, supersedeEntry, type RevisionInput } from '../change.js';
 import type { Ctx } from '../context.js';
 import { type Entry, summarize } from '../entry.js';
@@ -78,7 +79,11 @@ export function closeCommand(ctx: Ctx, id: string | undefined, flags: WriteFlags
 }
 
 export function replyCommand(ctx: Ctx, id: string | undefined, flags: WriteFlags): RunResult {
-  return summaryResult(replyToRequest(ctx, requireArg('reply', 'id', id), readBody(flags.body) ?? ''), flags);
+  const replied = replyToRequest(ctx, requireArg('reply', 'id', id), readBody(flags.body) ?? '');
+  const result = summaryResult(replied, flags);
+  const warning = markOwnerReplyWaiting(ctx, replied);
+  if (warning) result.stderr = warning;
+  return result;
 }
 
 export function revokeCommand(ctx: Ctx, id: string | undefined, flags: WriteFlags): RunResult {

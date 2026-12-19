@@ -78,6 +78,18 @@ export function readOpenDecisionsRequest(home: string, now: Date): Entry | null 
   return resolveRequest(listEntries(home), requestId, now);
 }
 
+/** Signal the reply check after a successful, logged CLI reply. */
+export function markOwnerReplyWaiting(ctx: Ctx, replied: Entry): string | undefined {
+  if (!showsOwnerReview(ctx.identity) || !isManagedRequest(replied, ctx.now)) return;
+  try {
+    if (readOpenDecisionsRequest(ctx.home, ctx.now)?.id !== replied.id) return;
+    writeFileAtomic(join(ctx.home, 'state', 'bosun', 'reply-waiting.json'),
+      JSON.stringify({ requestId: replied.id, ts: replied.updated }) + '\n');
+  } catch (error) {
+    return `lb: warning: could not write reply-waiting.json: ${error instanceof Error ? error.message : String(error)}\n`;
+  }
+}
+
 export type OwnerReply = RequestReply & ReplyWatermark;
 
 export interface PendingOwnerReplies {
