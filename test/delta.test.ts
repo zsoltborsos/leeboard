@@ -278,7 +278,7 @@ describe('delta', () => {
     expect(lines(B)).toBe(`- [${later.id}] rule created: After B started\n`);
   });
 
-  it('preserves an unfinished log record when bootstrapping via delta', () => {
+  it.each(['delta', 'brief'] as const)('preserves an unfinished log record when bootstrapping via %s', (bootstrap) => {
     const { home, B, as } = world();
     const writer = as('writer-é', 'claude-code');
     const log = join(home, 'log.jsonl');
@@ -292,7 +292,8 @@ describe('delta', () => {
     writeFileSync(log, complete.subarray(0, split));
     expect(logSize(home)).toBe(split);
 
-    expect(deltaCommand(B, { json: true })).toEqual({ code: 0, stdout: '', stderr: '' });
+    if (bootstrap === 'brief') brief(B);
+    else expect(deltaCommand(B, { json: true })).toEqual({ code: 0, stdout: '', stderr: '' });
     expect(readCursor(home, 'B')).toBe(boundary);
     expect(delta(B)).toEqual([]);
     expect(readCursor(home, 'B')).toBe(boundary);

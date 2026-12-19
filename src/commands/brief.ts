@@ -4,7 +4,7 @@ import type { Ctx } from '../context.js';
 import { isActive, type Kind, newestFirst, scopeProject, staleHoldDays, summarize, type Summary } from '../entry.js';
 import { clip, describeHold, plural } from '../format.js';
 import { git, type GitRepo } from '../git.js';
-import { logSize, writeCursor } from '../log.js';
+import { logCompleteEnd, writeCursor } from '../log.js';
 import { showsOwnerReview } from '../policy.js';
 import { jsonLine, ok, type RunResult } from '../result.js';
 import { addressedToMe, isInboxId, viewFor } from '../scope.js';
@@ -43,10 +43,10 @@ export interface BriefData {
   unreadableCount: number;
 }
 
-/** Gather the session-start orientation, then move this session's cursor to the end of the log. */
+/** Gather the session-start orientation, then move the cursor past the last complete line in the snapshot. */
 export function brief(ctx: Ctx): BriefData {
-  // Read the log size first: a change written while we read is then seen by the next delta.
-  const cursor = logSize(ctx.home);
+  // Snapshot complete log lines first so changes that finish later are seen by the next delta.
+  const cursor = ctx.identity.session ? logCompleteEnd(ctx.home) : 0;
   const view = viewFor(ctx);
 
   const { entries, unreadable } = listEntriesWithDiagnostics(ctx.home, view.scopes);
