@@ -151,8 +151,8 @@ describe('makeId', () => {
     expect(makeId('rule', 'Use pipefail')).toMatch(/^rule-use-pipefail-[0-9a-f]{4}$/);
   });
 
-  it('drops an empty slug rather than leaving a double dash', () => {
-    expect(makeId('rule', '日本語', '00ab')).toBe('rule-00ab');
+  it('uses entry when the title has no ASCII slug', () => {
+    expect(makeId('rule', '日本語', '00ab')).toBe('rule-entry-00ab');
   });
 });
 

@@ -6,7 +6,7 @@ export type Kind = (typeof KINDS)[number];
 
 /** `<kind>-<slug>-<suffix>`: the kind prefix lets a scan pick files by id alone (see `kindOfId`). */
 export function makeId(kind: string, title: string, suffix = randomBytes(2).toString('hex')): string {
-  return [kind, slugify(title), suffix].filter(Boolean).join('-');
+  return [kind, slugify(title) || 'entry', suffix].filter(Boolean).join('-');
 }
 
 function slugify(title: string): string {
