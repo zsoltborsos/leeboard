@@ -149,7 +149,7 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
     let requestId = request?.id ?? null;
     let requestChanged = false;
     const pending = request && pendingInRequest(request, request.id === last.requestId ? last.lastAppliedReply : undefined);
-    // Acknowledge the review without changing the questions the owner answered.
+    // Keep the questions the owner answered while a confirmed reply is pending.
     const frozen = pending && confirmPendingReplies(home, pending).length > 0;
     const { questions, omitted } = decisions;
     if (!frozen && questions.length > 0) {
@@ -171,7 +171,7 @@ export function finishOwnerReview(actor: Ctx, target: string, decisions: Decisio
     }
     const pointedId = requestId ?? last.requestId;
     writePointer(home, { ...(pointedId === last.requestId ? last : {}), requestId: pointedId, cutoff });
-    if (readReviewCursor(home) <= cutoff) writeReviewCursor(home, cutoff);
+    if ((!frozen || questions.length === 0) && readReviewCursor(home) <= cutoff) writeReviewCursor(home, cutoff);
     return { requestId, requestChanged };
   });
 }

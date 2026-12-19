@@ -8,6 +8,7 @@ import { APPLY_PROMPT_TEMPLATE, parseApplyReport, renderApplyPrompt } from '../s
 import { parseDecisions, readLatestFullReviewSections, renderReviewPrompt, REVIEW_PROMPT_TEMPLATE } from '../src/bosun/review-prompt.js';
 import { finishApplyReplies, finishOwnerReview, readOpenDecisionsRequest, readPendingOwnerReplies } from '../src/bosun/owner-decisions.js';
 import { closeRequest, createEntry, replyToRequest, reviseEntry } from '../src/change.js';
+import { reviewDetails } from '../src/commands/review.js';
 import type { Ctx } from '../src/context.js';
 import * as log from '../src/log.js';
 import { logSize, readLogSince, readReviewCursor, writeReviewCursor } from '../src/log.js';
@@ -180,39 +181,80 @@ describe('deterministic finish', () => {
     expect(logSize(home)).toBe(newerEnd);
   });
 
-  it('freezes live questions with pending replies, then revises and closes when replies have been consumed', () => {
+  it('retains the backlog when pending replies block new questions, then delivers after consumption', () => {
     const { home, owner, finish, pointer } = world();
-    const { requestId: id } = finishOwnerReview(finish, 'any', ask('First question?'), 0);
+    createEntry(owner, { kind: 'rule', scope: 'global', title: 'Previously seen rule' });
+    const before = logSize(home);
+    const { requestId: id } = finishOwnerReview(finish, 'any', ask('First question?'), before);
     const timestamp = '2026-10-18T01:00:00Z';
     const replier = { ...owner, now: new Date(timestamp) };
     replyToRequest(replier, id!, 'First reply\n\nA second paragraph');
     const lastAppliedReply = { timestamp, ordinal: 1 };
-    writeFileSync(pointer, JSON.stringify({ requestId: id, cutoff: 0, lastAppliedReply }));
+    writeFileSync(pointer, JSON.stringify({ requestId: id, cutoff: before, lastAppliedReply }));
+    const rule = createEntry(owner, { kind: 'rule', scope: 'global', title: 'New rule' });
     const cutoff = logSize(home);
     const current = replyToRequest(replier, id!, 'Late reply');
-    const tail = current.body.slice(current.body.indexOf('## Reply ('));
-    expect(finishOwnerReview(finish, 'project:other', ask('New question?', 'Another?'), cutoff))
-      .toEqual({ requestId: id, requestChanged: false });
+    const inDigest = () => reviewDetails(owner, { peek: true }).new.some(({ id }) => id === rule.id);
+    expect(inDigest()).toBe(true);
+
+    const next = ask('New question?', 'Another?');
+    expect(finishOwnerReview(finish, 'project:other', next, cutoff)).toEqual({ requestId: id, requestChanged: false });
     expect(findEntry(home, id!)).toEqual(current);
-    expect(readReviewCursor(home)).toBe(cutoff);
-    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff, lastAppliedReply });
+    expect(readReviewCursor(home)).toBe(before);
+    expect(inDigest()).toBe(true);
+    const frozenPointer = readFileSync(pointer, 'utf8');
+    expect(JSON.parse(frozenPointer)).toEqual({ requestId: id, cutoff, lastAppliedReply });
     expect(readLogSince(home, cutoff).lines).toMatchObject([{ event: 'updated' }]);
     const afterReply = logSize(home);
-    expect(finishOwnerReview(finish, 'any', none, afterReply)).toEqual({ requestId: id, requestChanged: false });
+    expect(finishOwnerReview(finish, 'any', none, before))
+      .toEqual({ requestId: id, requestChanged: false, superseded: true });
     expect(findEntry(home, id!)).toEqual(current);
-    expect(readReviewCursor(home)).toBe(afterReply);
+    expect(readFileSync(pointer, 'utf8')).toBe(frozenPointer);
+    expect(readReviewCursor(home)).toBe(before);
     expect(logSize(home)).toBe(afterReply);
 
-    writeFileSync(pointer, JSON.stringify({ requestId: id, cutoff: afterReply, lastAppliedReply: { timestamp, ordinal: 2 } }));
-    expect(finishOwnerReview(finish, 'project:other', ask('New question?', 'Another?'), afterReply))
-      .toEqual({ requestId: id, requestChanged: true });
+    const pending = readPendingOwnerReplies(home, finish.now)!;
+    expect(pending.replies).toMatchObject([{ timestamp, ordinal: 2, text: 'Late reply' }]);
+    const apply = { ...finish, identity: { ...finish.identity, session: 'apply-20261018T000000Z-abcdef12-finish' } };
+    expect(finishApplyReplies(apply, pending, {
+      appliedText: 'none', unclearText: '- 1: Needs clarification', applied: false, allApplied: false,
+    }).closed).toBe(false);
+    const applied = findEntry(home, id!);
+    expect(applied.status).toBe('active');
+    expect(readPendingOwnerReplies(home, finish.now)).toBeNull();
+    expect(readReviewCursor(home)).toBe(before);
+    expect(inDigest()).toBe(true);
+
+    const tail = applied.body.slice(applied.body.indexOf('## Reply ('));
+    const retryCutoff = logSize(home);
+    expect(finishOwnerReview(finish, 'project:other', next, retryCutoff)).toEqual({ requestId: id, requestChanged: true });
     expect(findEntry(home, id!)).toMatchObject({
       to: 'any', title: 'Owner decisions (2)', body: `- New question?\n- Another?\n\n${tail}`,
     });
-    expect(readRevision(home, id!, 0)?.before.body).toBe(current.body);
-    expect(readLogSince(home, afterReply).lines).toMatchObject([{ event: 'revised' }]);
+    expect(readRevision(home, id!, 0)?.before.body).toBe(applied.body);
+    expect(readLogSince(home, retryCutoff).lines).toMatchObject([{ event: 'revised' }]);
+    expect(readReviewCursor(home)).toBe(retryCutoff);
+    expect(inDigest()).toBe(false);
     expect(finishOwnerReview(finish, 'any', none, logSize(home))).toEqual({ requestId: id, requestChanged: true });
     expect(findEntry(home, id!)).toMatchObject({ status: 'done', body: expect.stringContaining(tail) });
+  });
+
+  it('acknowledges the backlog with explicit none without closing a request with pending replies', () => {
+    const { home, owner, finish, pointer } = world();
+    const { requestId: id } = finishOwnerReview(finish, 'any', ask('First question?'), 0);
+    const rule = createEntry(owner, { kind: 'rule', scope: 'global', title: 'New rule' });
+    const cutoff = logSize(home);
+    const current = replyToRequest(owner, id!, 'Keep it.');
+    const afterReply = logSize(home);
+    const inDigest = () => reviewDetails(owner, { peek: true }).new.some(({ id }) => id === rule.id);
+    expect(inDigest()).toBe(true);
+
+    expect(finishOwnerReview(finish, 'any', none, cutoff)).toEqual({ requestId: id, requestChanged: false });
+    expect(findEntry(home, id!)).toEqual(current);
+    expect(logSize(home)).toBe(afterReply);
+    expect(JSON.parse(readFileSync(pointer, 'utf8'))).toEqual({ requestId: id, cutoff });
+    expect(readReviewCursor(home)).toBe(cutoff);
+    expect(inDigest()).toBe(false);
   });
 
   it('recovers a missing pointer, never adopting an unrelated Bosun request, then closes with the standard note', () => {
@@ -762,10 +804,11 @@ describe('apply finish rechecks the snapshot', () => {
     const captured = readPendingOwnerReplies(w.home, w.finish.now)!;
     reviseEntry(w.owner, requestId, { body: captured.request.body.replace('Keep the rule?', 'Revised question?') });
     finishOwnerReview(w.finish, 'any', ask('Revised question?'), 240);
+    expect(readReviewCursor(w.home)).toBe(120);
     expect(finishApplyReplies(w.finish, captured, report)).toEqual({ requestId, requestChanged: true, applied: true, closed: false });
     expect(findEntry(w.home, requestId)).toMatchObject({ status: 'active', body: expect.stringContaining('- Revised question?') });
     expect(JSON.parse(readFileSync(w.pointer, 'utf8'))).toMatchObject({ cutoff: 240, lastAppliedReply: { ordinal: 1 } });
-    expect(readReviewCursor(w.home)).toBe(240);
+    expect(readReviewCursor(w.home)).toBe(120);
   });
 });
 
