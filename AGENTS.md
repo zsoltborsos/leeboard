@@ -47,5 +47,5 @@ npm ci
 npm run check   # build, typecheck, tests, and tests under a clock five years ahead
 ```
 
-Node ≥ 25, TypeScript (strict, ESM), Vitest. The CLI binary is `lb` (`dist/cli.js`),
+Node ≥ 26, TypeScript (strict, ESM), Vitest. The CLI binary is `lb` (`dist/cli.js`),
 also installed as `leeboard`.
