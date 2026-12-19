@@ -7,15 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T17 Give every entry id a slug
-- Status: doing
-- Updated: 2026-12-19
-- Summary: Fix KI-12: `makeId` falls back to the slug `entry` when a title has no ASCII letters or digits, so the id matches the documented format and citations to it are recognized.
-
-**Evidence:** KI-12 in `docs/known-issues.md`. Helmraiser task `entry-id-fallback-slug` (replaces a scout draft that loosened citation matching instead).
-
-**Acceptance:** the task's verify steps and every gate pass.
-
 ### T1 Set the repository's social preview image
 - Status: waiting
 - Updated: 2026-12-16

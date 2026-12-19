@@ -152,14 +152,31 @@ path instead of refusing. Found by Helmraiser's idle scout.
 or touching the store. `test/project-command.test.ts` covers every case and checks that the
 registry is unchanged.
 
-## KI-12 — Citations to entries whose title has no ASCII slug go unrecognized
+## KI-12 — Citations to entries whose title had no ASCII slug went unrecognized
+- **Status:** fixed
+- **Severity:** low
+- **Discovered:** 2026-12-19
+- **Updated:** 2026-12-19
+- **Summary:** A title with no ASCII letters or digits (for example `日本語`) got an id with no slug, such as `rule-00ab`, which `entryIdsIn` does not recognize as a citation.
+
+`purgeEntries` would therefore delete an entry an active entry still cited, and Bosun did not
+report stale citations to it. `docs/design.md` gives the id format as `<kind>-<slug>-<4 hex>`;
+the slugless id came from `makeId` dropping an empty slug. Found by Helmraiser's idle scout. No
+such id existed in the store on this machine; ids already written without a slug elsewhere are
+still not recognized.
+
+**Resolution:** `makeId` uses the slug `entry` when the title has none, so `日本語` gives
+`rule-entry-00ab`. Citation matching is unchanged and stays strict. `test/purge.test.ts`
+shows purge refuses such an entry while an active entry cites it.
+
+## KI-13 — One Bosun review test can time out under heavy load
 - **Status:** open
 - **Severity:** low
 - **Discovered:** 2026-12-19
 - **Updated:** 2026-12-19
-- **Summary:** A title with no ASCII letters or digits (for example `日本語` or `!!!`) gets an id with no slug, such as `rule-00ab`, but `entryIdsIn` requires a slug, so such ids are never seen as citations.
+- **Summary:** `test/bosun-review.test.ts` "delivers one request, revises it with a cap and preserves the whole report, then closes it" hit the 5 s default test timeout twice on 19 Dec under load.
 
-`purgeEntries` therefore deletes an entry an active entry still cites, and Bosun does not report
-stale citations to it. `docs/design.md` gives the id format as `<kind>-<slug>-<4 hex>`; the
-slugless id comes from `makeId` dropping an empty slug. Found by Helmraiser's idle scout. No
-such id exists in the store on this machine.
+Both failures were in Helmraiser's full-suite checks, which ran while other runs were going. The
+same code passed the full suite on rerun each time. The test drives a fake runner that spawns
+the built CLI several times in one case, so it runs close to the default timeout. Likely fix: give that test an
+explicit longer timeout, or split it.
