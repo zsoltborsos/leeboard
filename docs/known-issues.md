@@ -130,3 +130,26 @@ Owner replies are matched to lifecycle log events by timestamp, harness and sess
   without committing, so those changes reach the store's remote only with the next daily job.
 
 `lb reply` always logs the event, so the unmatched cases need a hand-edited or damaged store.
+
+## KI-11 — `lb project` silently ignores flags and arguments it does not use
+- **Status:** open
+- **Severity:** medium
+- **Discovered:** 2026-12-19
+- **Updated:** 2026-12-19
+- **Summary:** The CLI accepts `--path` and `--remote` for every `lb project` subcommand, but `remove` and `rename` ignore `--remote`, `list` ignores both, and `add`, `rename` and `list` ignore extra positional arguments.
+
+The dangerous case is `lb project remove <name> --remote <url>`: `--remote` is dropped, no
+`--path` is given, so the whole project is removed instead of the command being refused. Found
+by Helmraiser's idle scout.
+
+## KI-12 — Citations to entries whose title has no ASCII slug go unrecognized
+- **Status:** open
+- **Severity:** low
+- **Discovered:** 2026-12-19
+- **Updated:** 2026-12-19
+- **Summary:** A title with no ASCII letters or digits (for example `日本語` or `!!!`) gets an id with no slug, such as `rule-00ab`, but `entryIdsIn` requires a slug, so such ids are never seen as citations.
+
+`purgeEntries` therefore deletes an entry an active entry still cites, and Bosun does not report
+stale citations to it. `docs/design.md` gives the id format as `<kind>-<slug>-<4 hex>`; the
+slugless id comes from `makeId` dropping an empty slug. Found by Helmraiser's idle scout. No
+such id exists in the store on this machine.

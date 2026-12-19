@@ -1,6 +1,6 @@
 # Leeboard — Tasks
 <!-- state-files: 1 -->
-Next free ID: T15
+Next free ID: T18
 
 Only current, evidence-backed work belongs here. Remove completed tasks rather than
 keeping a history; `CURRENT_STATE.md` and git record what landed.
@@ -59,6 +59,33 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 - Summary: The help understates when `lb check` exits 3 and when `lb project remove` refuses.
 
 **Evidence:** Helmraiser task `docs-cli-help-check-and-project-remove` (from a scout draft).
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T15 Refuse `lb project` flags and arguments a subcommand does not use
+- Status: doing
+- Updated: 2026-12-19
+- Summary: Fix KI-11: reject `--remote` outside `add`, `--path` on `list`, and extra positional arguments, before any store change.
+
+**Evidence:** KI-11 in `docs/known-issues.md`. Helmraiser task `project-subcommand-argument-validation` (from a scout draft).
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T16 Keep consumed replies out of self-cited Bosun apply prompts
+- Status: doing
+- Updated: 2026-12-19
+- Summary: Fix KI-2: when a question names the decisions request itself, point to the request summary instead of serializing its body.
+
+**Evidence:** KI-2 in `docs/known-issues.md`. Helmraiser task `bosun-apply-omit-self-cited-reply-history` (from a scout draft).
+
+**Acceptance:** the task's verify steps and every gate pass.
+
+### T17 Give every entry id a slug
+- Status: doing
+- Updated: 2026-12-19
+- Summary: Fix KI-12: `makeId` falls back to the slug `entry` when a title has no ASCII letters or digits, so the id matches the documented format and citations to it are recognized.
+
+**Evidence:** KI-12 in `docs/known-issues.md`. Helmraiser task `entry-id-fallback-slug` (replaces a scout draft that loosened citation matching instead).
 
 **Acceptance:** the task's verify steps and every gate pass.
 
