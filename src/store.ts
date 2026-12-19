@@ -316,8 +316,9 @@ export function readEntry(home: string, scope: string, id: string): Entry | null
   }
 }
 
-/** The entry whose id equals `idPrefix`, or that it is the unique prefix of. Exit 4 otherwise. */
+/** Find an entry by exact ID, unique nonempty prefix, or four-character hash suffix. Exit 4 otherwise. */
 export function findEntry(home: string, idPrefix: string): Entry {
+  if (idPrefix === '') throw new LeeboardError('an entry ID is required', EXIT.UNKNOWN_ID);
   const candidates = allScopes(home).flatMap((scope) =>
     entryFiles(home, scope).map((file) => ({ scope, id: file.slice(0, -'.md'.length) })),
   );

@@ -354,6 +354,14 @@ describe('findEntry', () => {
     return home;
   }
 
+  it('rejects an empty id even when there is only one entry', () => {
+    const home = tempDir();
+    writeEntry(home, sampleEntry());
+    const error = failure(() => findEntry(home, ''));
+    expect(error.exitCode).toBe(EXIT.UNKNOWN_ID);
+    expect(error.message).toBe('an entry ID is required');
+  });
+
   it('finds an entry by its full id or by any unique prefix, in any scope', () => {
     const home = storeWithEntries();
     expect(findEntry(home, 'hold-no-runs-1a2b').title).toBe('No runs');
