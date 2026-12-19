@@ -942,6 +942,10 @@ if (program === 'node' && args[0] === '-e') {
 appendFileSync(env.CALLS_FILE, JSON.stringify({ program, args, cwd: process.cwd() }) + '\\n');
 if (program === 'git') process.exit(args[0] === 'diff' ? 1 : 0);
 if (program === 'notify-send') process.exit(Number(env.NOTIFY_STATUS ?? 0));
+if (args.includes('--apply-replies')) {
+  process.stdout.write(${JSON.stringify(idle)});
+  process.exit(Number(env.APPLY_STATUS ?? 0));
+}
 if (args.includes('--review')) {
   console.log(env.REVIEW_JSON);
   process.exit(Number(env.REVIEW_STATUS ?? 0));
@@ -966,39 +970,56 @@ process.exit(Number(env.FIRST_STATUS ?? 0));
 }
 
 describe('daily deployment', () => {
-  it('passes independent settings to review after full, prints JSON and alerts with just the request id', () => {
+  it('runs full maintenance, the reply backstop and review in order, and alerts with just the request id', () => {
     const { result, calls, store } = daily();
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ requestChanged: true, requestId: 'request-owner-decisions-0001' });
-    expect(calls.map(({ program }) => program)).toEqual(['node', 'node', 'notify-send', 'git', 'git', 'git', 'git']);
+    expect(result.stderr).toBe(idle);
+    expect(calls.map(({ program }) => program)).toEqual(['node', 'node', 'node', 'notify-send', 'git', 'git', 'git', 'git']);
     expect(calls[0]!.args).toEqual([CLI, 'bosun', '--full', '--if-changed', '--runner', 'claude',
       '--model', 'full-model', '--thinking', 'low', '--timeout', '30']);
-    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'codex',
+    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'codex',
+      '--model', 'separate review model', '--thinking', 'high']);
+    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'codex',
       '--model', 'separate review model', '--decisions-to', 'project:leeboard', '--thinking', 'high']);
-    expect(calls[2]!.args).toEqual(['Bosun owner review', 'Request: request-owner-decisions-0001']);
-    expect(calls.slice(3).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
-    expect(calls.slice(3).every(({ cwd }) => cwd === store)).toBe(true);
+    expect(calls[3]!.args).toEqual(['Bosun owner review', 'Request: request-owner-decisions-0001']);
+    expect(calls.slice(4).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
+    expect(calls.slice(4).every(({ cwd }) => cwd === store)).toBe(true);
   });
 
-  it('runs after quick maintenance and defaults the review runner to pi', () => {
+  it('runs the reply backstop and review after quick maintenance and defaults both runners to pi', () => {
     const { result, calls } = daily({ LEEBOARD_BOSUN_MODEL: '', LEEBOARD_BOSUN_REVIEW_RUNNER: '', LEEBOARD_BOSUN_REVIEW_THINKING: '' });
     expect(result.status, result.stderr).toBe(0);
     expect(calls[0]!.args).toEqual([CLI, 'bosun']);
-    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'pi',
+    expect(calls[1]!.args).toEqual([CLI, 'bosun', '--apply-replies', '--json', '--timeout', '30', '--runner', 'pi',
+      '--model', 'separate review model']);
+    expect(calls[2]!.args).toEqual([CLI, 'bosun', '--review', '--json', '--timeout', '30', '--runner', 'pi',
       '--model', 'separate review model', '--decisions-to', 'project:leeboard']);
+  });
+
+  it('skips the reply backstop and review without a review model and still publishes the store', () => {
+    const { result, calls, store } = daily({ LEEBOARD_BOSUN_REVIEW_MODEL: '' });
+    expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' });
+    expect(calls.map(({ program }) => program)).toEqual(['node', 'git', 'git', 'git', 'git']);
+    expect(calls[0]!.args[2]).toBe('--full');
+    expect(calls.slice(1).map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
+    expect(calls.slice(1).every(({ cwd }) => cwd === store)).toBe(true);
   });
 
   it.each([
     ['unchanged request', { REVIEW_JSON: '{"requestChanged":false,"requestId":"request-1"}' }, 0, false],
     ['malformed JSON', { REVIEW_JSON: 'not JSON' }, 0, false],
     ['failed review', { REVIEW_STATUS: '4' }, 4, false],
-    ['both passes fail', { FIRST_STATUS: '3', REVIEW_STATUS: '4' }, 3, false],
+    ['maintenance and review fail', { FIRST_STATUS: '3', REVIEW_STATUS: '4' }, 3, false],
+    ['failed reply backstop, successful review', { APPLY_STATUS: '5' }, 5, true],
+    ['reply backstop and review fail', { APPLY_STATUS: '5', REVIEW_STATUS: '4' }, 5, false],
+    ['all passes fail', { FIRST_STATUS: '3', APPLY_STATUS: '5', REVIEW_STATUS: '4' }, 3, false],
     ['failed full, successful review, failed notifier', { FIRST_STATUS: '3', NOTIFY_STATUS: '9' }, 3, true],
     ['failed notifier alone', { NOTIFY_STATUS: '9' }, 0, true],
   ] as const)('preserves status and git sequence for %s', (_description, env, status, notified) => {
     const { result, calls } = daily(env);
     expect(result.status, result.stderr).toBe(status);
-    expect(calls.slice(0, 2).map(({ args }) => args[2])).toEqual(['--full', '--review']);
+    expect(calls.slice(0, 3).map(({ args }) => args[2])).toEqual(['--full', '--apply-replies', '--review']);
     expect(calls.some(({ program }) => program === 'notify-send')).toBe(notified);
     expect(calls.filter(({ program }) => program === 'git').map(({ args }) => args[0])).toEqual(['add', 'diff', 'commit', 'push']);
   });
@@ -1085,6 +1106,8 @@ printf '%s\\n' "$*" >> "$CALLS_FILE"
       `ExecStart=${join(deploy, 'bosun-replies.sh')}`, 'TimeoutStartSec=35min', 'Restart=on-failure', 'RestartSec=10min']) {
       expect(serviceSettings).toContain(line);
     }
+    const dailyService = readFileSync(join(units, 'leeboard-bosun.service'), 'utf8');
+    expect(dailyService.split('\n')).toContain('TimeoutStartSec=105min');
   });
 
   it('renders a nonexistent relative store as an absolute watch path with literal special characters', () => {

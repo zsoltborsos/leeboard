@@ -19,6 +19,10 @@ else
 fi
 
 if [ -n "${LEEBOARD_BOSUN_REVIEW_MODEL:-}" ]; then
+  replies_status=0
+  "$repo/deploy/bosun-replies.sh" >&2 || replies_status=$?
+  if [ "$status" -eq 0 ]; then status=$replies_status; fi
+
   review=(bosun --review --json --timeout 30 --runner "${LEEBOARD_BOSUN_REVIEW_RUNNER:-pi}"
     --model "$LEEBOARD_BOSUN_REVIEW_MODEL" --decisions-to "${LEEBOARD_BOSUN_DECISIONS_TO:-}")
   if [ -n "${LEEBOARD_BOSUN_REVIEW_THINKING:-}" ]; then
