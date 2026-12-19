@@ -369,9 +369,10 @@ all displayed decisions and there are no stale or newer replies to address.
 
 On Linux, `deploy/` has a systemd user timer that runs full or quick maintenance, then
 optionally the owner review, before committing and pushing the store. Enable the separate
-reply check with `systemctl --user enable --now leeboard-bosun-replies.timer` after
-installing the units and configuring the review model. It checks every ten minutes plus
-up to a minute of jitter. Both jobs can show desktop alerts with the request id.
+reply check with `systemctl --user enable --now leeboard-bosun-replies.path` after
+installing the units and configuring the review model. It starts when the owner replies
+to the open decisions request. The daily job also checks for replies before the owner
+review. Both jobs can show desktop alerts with the request id.
 See [deploy/README.md](deploy/README.md).
 
 ## Environment

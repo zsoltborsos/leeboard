@@ -694,9 +694,17 @@ decisions and the request id (or `none`); `--json` returns the saved run record.
 
 #### Applying the replies between reviews
 
-`lb bosun --apply-replies --runner <pi|claude|codex> --model <id>` can run on a
-separate low-priority systemd user timer every ten minutes plus jitter. An idle
-tick reads only `state/bosun/owner-review.json` and, if it names a valid id, that
+After a qualifying `lb reply` to the open decisions request is saved and logged,
+Leeboard atomically replaces `state/bosun/reply-waiting.json` with the request id and
+logged reply timestamp. The marker stays on disk and is rewritten on every qualifying
+reply. If signaling fails, `lb` warns on stderr without undoing the reply or changing
+its output or exit status. A low-priority systemd user path unit watches for changes
+and starts `lb bosun --apply-replies --runner <pi|claude|codex> --model <id>` via
+the reply service. When a review model is configured, the daily job checks for replies
+before owner review, even if the marker was missed or the path unit is disabled. A
+failed backstop check contributes to the daily exit status but does not stop review.
+
+An idle check reads only `state/bosun/owner-review.json` and, if it names a valid id, that
 one global request. It does not recover unpointed requests, scan the store, read
 the log, create artifacts, or start a subprocess. It prints `no new reply` (or a
 JSON skip record) unless the active managed request has an attributed owner reply
@@ -727,9 +735,10 @@ pass does not move the owner digest cursor.
 
 An unclean runner, invalid report or delivery error exits 1 without advancing
 the processed watermark. The pointer counts failed attempts against the newest
-pending reply. After three failures, the check skips that reply with exit 0;
-the scheduled job can alert once on the first capped check. A newer reply gets
-a fresh count. Neither agent actions nor store writes completed before an I/O
+pending reply. Systemd retries a failed reply service after ten minutes and limits
+it to four starts in two hours. After three counted failures, the check skips that
+reply with exit 0; the job can alert once on the first capped check. A newer reply
+gets a fresh count. Neither agent actions nor store writes completed before an I/O
 failure are rolled back.
 
 ## 11. Owner review and measurement
