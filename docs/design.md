@@ -668,19 +668,22 @@ under `state/bosun/review-<UTC timestamp>-<random hex>/`. A clean runner exit mu
 produce a valid `## Decisions` section. Leeboard, not the agent, then creates or revises
 one global inbox request in place, retaining the original target and all replies. It
 keeps the first five questions and notes any overflow; the report keeps the complete
-list. `state/bosun/owner-review.json` records the request id and the delivered run's
-pre-agent log cutoff. If the pointer is missing or stale, Leeboard can recover a unique
-active request by its Bosun finish-session attribution, never by title. A request
-with a pending owner reply is neither revised nor closed; the review still updates
-its pointer and cursor. Otherwise explicit `none` closes the request, even with
-older, consumed replies. Under the store lock, a finish with a cutoff lower than
-the last delivery's cutoff skips both the request and cursor updates.
-Errors reading the pointer other than a missing file stop the pass.
+list. `state/bosun/owner-review.json` records the request id and the latest recorded
+finish's pre-agent log cutoff, including when a confirmed pending owner reply prevents
+revision or closure. If the pointer is missing or stale, Leeboard can recover a unique
+active request by its Bosun finish-session attribution, never by title. Under the store
+lock, a finish with a cutoff lower than the recorded cutoff skips all request, pointer
+and cursor writes. Errors reading the pointer other than a missing file stop the pass.
 
-After request delivery succeeds, the owner cursor advances only to the pre-agent log
-byte offset and does not move backwards. Later events, including the agent's actual
-closures, stay pending. Only request events from the deterministic `bosun` finish
-session are excluded from the owner digest; the inbox and session delivery are unchanged.
+When a confirmed pending reply freezes the request, the finish still updates the pointer
+for ordering. If there are questions to deliver, it leaves the digest cursor unchanged
+so the backlog is available to a later review. Explicit `none` acknowledges the backlog
+through the cutoff without closing a frozen request; otherwise `none` closes the request,
+even with older, consumed replies. When a finish acknowledges the backlog, the owner
+cursor advances only to the pre-agent log byte offset and does not move backwards.
+Later events, including the agent's actual closures, stay pending. Only request events
+from the deterministic `bosun` finish session are excluded from the owner digest; the
+inbox and session delivery are unchanged.
 A runner or report failure exits 1 without updating the request, pointer or cursor. It
 does not roll back lifecycle actions the agent already took. A write failure during the
 finish also exits 1 without acknowledging the backlog; writes completed before the

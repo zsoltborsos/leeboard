@@ -69,19 +69,23 @@ the JSON `no new reply` and retry-cap results as literal strings, so changing th
 in TypeScript would silently break the script.
 
 ## KI-7 — A nightly review that finds a reply waiting drops its new questions but marks the changes seen
-- **Status:** open
+- **Status:** fixed
 - **Severity:** medium
 - **Discovered:** 2026-12-17
-- **Updated:** 2026-12-17
-- **Summary:** While an owner reply is waiting to be applied, the nightly review leaves the decisions request unchanged but still moves the owner's review cursor, so that night's new questions are lost.
+- **Updated:** 2026-12-19
+- **Summary:** While an owner reply was waiting to be applied, the nightly review left the decisions request unchanged but still moved the owner's review cursor, so that night's new questions were lost.
 
-`finishOwnerReview` freezes the request when an owner reply is pending, then writes the
-pointer and advances the owner cursor regardless. A reply stays pending if the review job is
-enabled but the reply timer is not, if the reply hits the three-attempt cap, or in the cases
-in KI-1 and KI-5. The strict report parser makes the cap easy to reach: a report missing one
-question's bullet is an unclean run, even after the agent has acted. Likely fix: do not
-advance the cursor when a frozen run had questions. Until then, enable the review job and the
-reply timer together, or neither.
+`finishOwnerReview` froze the request when an owner reply was pending, then wrote the
+pointer and advanced the owner cursor regardless. A reply could stay pending if the review
+job was enabled but the reply timer was not, if the reply hit the three-attempt cap, or in
+the cases in KI-1 and KI-5. The strict report parser made the cap easy to reach: a report
+missing one question's bullet counted as an unclean run, even after the agent had acted.
+The workaround was to enable the review job and the reply timer together, or neither.
+
+**Resolution:** When a confirmed pending reply blocks new questions, the finish leaves the
+owner digest cursor unchanged so a later review can see the same backlog. It still advances
+the pointer cutoff to order overlapping finishes. A frozen review with explicit `none`
+still acknowledges the backlog without closing the request.
 
 ## KI-8 — Design notes and the apply prompt carry small inaccuracies
 - **Status:** open
