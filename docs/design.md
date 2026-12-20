@@ -472,8 +472,9 @@ longest section first. Each trimmed section ends with `… N more — lb list`, 
 all its entries were omitted. Holds, inbox items, repo-state lines and the footers are
 never trimmed to fit; the brief can exceed the budget when there is nothing left to trim.
 
-A brief with a session id moves that session's `delta` cursor to the end of the log.
-Passing no session id (as a sub-agent brief should) leaves every cursor alone.
+A brief with a resolved session id moves that session's `delta` cursor to the end of
+the log. A brief with no resolved session id leaves all session cursors alone.
+Omitting `--session` is not enough when the environment supplies a session id.
 
 **Hot path.** `brief`, `delta` and `check` make no network call, no LLM call, and run no
 subprocess except `git` for project resolution. They should answer well under 200 ms.
@@ -509,10 +510,11 @@ Instructions alone are skipped most often at two moments, so Claude Code gets tw
 
 - A `SessionStart` hook with matcher `compact` runs `lb brief` after every compaction,
   with the session id and directory from the hook's input.
-- A `SubagentStart` hook runs `lb brief` **without** a session id and injects the output
-  as `additionalContext`, telling the sub-agent not to run the brief itself. Without
-  this, sub-agents rarely briefed, and those that did reused the parent's session id and
-  moved the parent's `delta` cursor.
+- A `SubagentStart` hook runs `lb brief` as `claude-code` with the directory from the
+  hook input. It omits `--session` and clears `LEEBOARD_SESSION` and
+  `CLAUDE_CODE_SESSION_ID` for that invocation so inherited identity cannot move the
+  parent's `delta` cursor. It injects the output as `additionalContext` and tells the
+  sub-agent not to run the brief itself.
 
 ### 9.3 Unattended runners
 

@@ -237,8 +237,9 @@ lb brief --harness claude-code ${sid:+--session "$sid"} ${dir:+--cwd "$dir"} 2>/
 ```
 
 `~/.claude/hooks/leeboard-subagent-start.sh` injects the brief into every sub-agent's
-context. It passes no session id on purpose: a sub-agent that reused its parent's id would
-move the parent's `lb delta` cursor.
+context. Omitting `--session` is not enough: an inherited `LEEBOARD_SESSION` or
+`CLAUDE_CODE_SESSION_ID` can still select the parent's session and move its `lb delta`
+cursor. The hook clears both variables for the `lb brief` invocation only.
 
 ```bash
 #!/usr/bin/env bash
@@ -247,7 +248,7 @@ dir=$(printf '%s' "$in" | jq -r '.cwd // empty')
 {
   echo "Leeboard brief, run for you at sub-agent start. Do not run lb brief yourself."
   echo
-  lb brief --harness claude-code ${dir:+--cwd "$dir"} 2>/dev/null
+  LEEBOARD_SESSION= CLAUDE_CODE_SESSION_ID= lb brief --harness claude-code ${dir:+--cwd "$dir"} 2>/dev/null
 } | jq -Rs '{hookSpecificOutput: {hookEventName: "SubagentStart", additionalContext: .}}'
 ```
 
