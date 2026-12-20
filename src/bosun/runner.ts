@@ -331,11 +331,13 @@ export function runAgent(
   return new Promise((resolve) => {
     let timedOut = false;
     let settled = false;
-    const timers: NodeJS.Timeout[] = [];
+    let escalation: NodeJS.Timeout | undefined;
+    let closed: Omit<AgentExit, 'wallMs' | 'timedOut'> | undefined;
     const finish = (exit: Omit<AgentExit, 'wallMs' | 'timedOut'>) => {
       if (settled) return;
       settled = true;
-      for (const timer of timers) clearTimeout(timer);
+      clearTimeout(deadline);
+      clearTimeout(escalation);
       closeSync(out);
       closeSync(err);
       resolve({ ...exit, timedOut, wallMs: Date.now() - started });
@@ -346,19 +348,34 @@ export function runAgent(
       stdio: ['ignore', out, err],
       detached: true,
     });
-    const killGroup = (signal: NodeJS.Signals) => {
+    const killGroup = (signal: NodeJS.Signals | 0) => {
+      if (child.pid === undefined) return false;
       try {
-        if (child.pid !== undefined) process.kill(-child.pid, signal);
-      } catch {
-        // already gone
+        process.kill(-child.pid, signal);
+        return true;
+      } catch (error) {
+        // A permission error, for example, does not mean the group is gone.
+        return (error as NodeJS.ErrnoException).code !== 'ESRCH';
       }
     };
-    timers.push(setTimeout(() => {
+    const deadline = setTimeout(() => {
       timedOut = true;
       killGroup('SIGTERM');
-      timers.push(setTimeout(() => killGroup('SIGKILL'), KILL_GRACE_MS));
-    }, files.timeoutMs));
+      escalation = setTimeout(() => {
+        killGroup('SIGKILL');
+        escalation = undefined;
+        if (closed) finish(closed);
+      }, KILL_GRACE_MS);
+    }, files.timeoutMs);
     child.on('error', (error) => finish({ code: null, signal: null, error: String(error) }));
-    child.on('close', (code, signal) => finish({ code: timedOut ? null : code, signal, error: null }));
+    child.on('close', (code, signal) => {
+      const exit = { code: timedOut ? null : code, signal, error: null };
+      // The leader can exit on SIGTERM while descendants still own the run files.
+      if (escalation && killGroup(0)) {
+        closed = exit;
+        return;
+      }
+      finish(exit);
+    });
   });
 }

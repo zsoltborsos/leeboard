@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,6 +9,8 @@ import {
 } from '../src/bosun/runner.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
 import { tempDir } from './helpers.js';
+
+vi.mock(import('node:child_process'), { spy: true });
 
 const STREAMS = join(import.meta.dirname, 'fixtures', 'streams');
 const stream = (name: string) => readFileSync(join(STREAMS, name), 'utf8');
@@ -302,6 +306,48 @@ setTimeout(() => writeFileSync('sentinel', 'survived'), 2_000);
       }
     }
   }, 15_000);
+
+  it.each([
+    { code: 23, signal: null },
+    { code: null, signal: 'SIGTERM' },
+  ])('finishes timeout escalation after the runner closes with $code/$signal', async ({ code, signal }) => {
+    const dir = tempDir('lb-run-');
+    const child = Object.assign(new EventEmitter(), { pid: 12345 });
+    const spawn = vi.mocked(childProcess.spawn).mockReturnValue(child as childProcess.ChildProcess);
+    // The group survives SIGTERM and can still be signalled after the leader exits.
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    const now = Date.now();
+    vi.useRealTimers(); // The future-clock suite may already be faking Date.
+    vi.useFakeTimers({ now, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      let settled = false;
+      const result = runAgent(
+        { command: 'runner', args: [], env: process.env, cwd: dir },
+        { transcript: join(dir, 't'), stderr: join(dir, 'e'), timeoutMs: 2_000 },
+      ).then((exit) => {
+        settled = true;
+        return exit;
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM');
+      await vi.advanceTimersByTimeAsync(1_000);
+      child.emit('close', code, signal);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(settled).toBe(false);
+      expect(kill).not.toHaveBeenCalledWith(-child.pid, 'SIGKILL');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(kill).toHaveBeenCalledWith(-child.pid, 'SIGKILL');
+      expect(settled).toBe(true);
+      expect(await result).toEqual({ timedOut: true, code: null, signal, error: null, wallMs: 7_000 });
+    } finally {
+      vi.useRealTimers();
+      kill.mockRestore();
+      spawn.mockReset();
+    }
+  });
 
   it('reports a runner that cannot be started', async () => {
     const dir = tempDir('lb-run-');
