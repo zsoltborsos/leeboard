@@ -7,24 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T29 Finish Bosun timeout cleanup when the runner exits first
-- Status: in-progress
-- Updated: 2026-12-20
-- Summary: A timed-out Bosun run stops escalating to SIGKILL once the runner itself exits, so commands it started can keep running.
-
-**Evidence:** in `src/bosun/runner.ts`, the runner's `close` event clears every timer, including the pending SIGKILL for the process group.
-
-**Acceptance:** Helmraiser task `bosun-timeout-finish-process-group-cleanup` lands with a regression test.
-
-### T30 Keep the sub-agent brief hook from moving the parent's cursor
-- Status: in-progress
-- Updated: 2026-12-20
-- Summary: The documented SubagentStart hook omits `--session`, but an inherited session variable still advances the parent session's `lb delta` cursor.
-
-**Evidence:** `resolveIdentity` in `src/identity.ts` falls back to `LEEBOARD_SESSION` and `CLAUDE_CODE_SESSION_ID`, which a hook inherits.
-
-**Acceptance:** Helmraiser task `subagent-brief-preserve-parent-cursor` lands; the README hook preserves the parent cursor.
-
 ### T1 Set the repository's social preview image
 - Status: waiting
 - Updated: 2026-12-16

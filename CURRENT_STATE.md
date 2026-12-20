@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-19 (main @ 9e26519)
+As of: 2026-12-20 (main @ 82ce07d)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -91,12 +91,14 @@ recheck on an idle machine (see `TASKS.md`).
   reply waits, the nightly review keeps its new questions for a later night. Open issues: `docs/known-issues.md`.
 - **Harness integration.** Instructions plus the `memory` and `catchup` skills
   (`skills/`), and two Claude Code hooks documented in the README: a `compact`
-  `SessionStart` re-brief and a `SubagentStart` brief injection. The `helmraiser` harness
+  `SessionStart` re-brief and a `SubagentStart` brief injection that clears inherited session variables so it cannot move
+  the parent session's `delta` cursor. The `helmraiser` harness
   has the unattended-runner restrictions in `docs/design.md` section 4.2.
 - **Bosun.** The quick pass (`lb bosun`) and the full pass (`lb bosun --full`, through
   `pi` or `claude -p`, with `--if-changed` to skip idle days; an entry written while a pass runs still counts
   as new for the next one) including the Claude memory
-  mirror. `deploy/` has a systemd user timer that runs it daily and commits and pushes
+  mirror. A timed-out runner's whole process group is force-killed after the grace period,
+  even when the runner itself exits first. `deploy/` has a systemd user timer that runs it daily and commits and pushes
   the store (`deploy/README.md`).
 - **Trials.** `scripts/bosun-trial.mjs` and the scorer `src/bosun/score.ts` compare
   models on the synthetic fixture in `trials/bosun/` (80 entries, a mirror watermark, a
@@ -111,9 +113,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 2,084 tests pass, including identity/validation ordering and
+Build, typecheck and all 2,086 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(2,082 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
+(2,084 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
 they were last run on 25 Nov (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two
