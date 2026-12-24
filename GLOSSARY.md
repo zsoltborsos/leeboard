@@ -9,7 +9,7 @@ The person whose store it is. Owner entries (`user-stated`) win conflicts; Bosun
 One markdown file in the store: a rule, grant, hold, reference, handoff or request, with a scope and a status.
 
 **Brief**:
-The session-start orientation `lb brief` prints: one line per active entry in scope, the inbox and a repo-state pointer, at most 8,000 characters.
+The session-start orientation printed by `lb brief` in text mode: one line per listed active entry in scope, the inbox and a repo-state pointer. It targets 12,000 characters by trimming only grants, rules and references; it keeps holds, inbox items and repo state, so it can exceed the budget when nothing trimmable remains.
 
 **Bosun**:
 The librarian that keeps the store small and current: a deterministic quick pass (`lb bosun`) and an LLM full pass (`lb bosun --full`).
