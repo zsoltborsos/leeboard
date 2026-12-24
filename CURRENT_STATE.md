@@ -117,8 +117,9 @@ npm run build && npm test && npm run test:future && npm run typecheck
 
 Build, typecheck and all 2,086 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(2,084 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests;
-they were last run on 25 Nov (see `TASKS.md`).
+(2,084 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests.
+Timing measurements on 25 Nov and 7 Dec were inconclusive under load; the idle-machine
+recheck is still pending (see `TASKS.md`).
 
 `scripts/removed-assertions.sh` counts `expect(` calls per test file between two
 commits; run it on a rework diff before approving it again (`CONTRIBUTING.md`).
