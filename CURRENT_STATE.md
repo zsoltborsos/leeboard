@@ -97,8 +97,8 @@ recheck on an idle machine (see `TASKS.md`).
   the parent session's `delta` cursor. The `helmraiser` harness
   has the unattended-runner restrictions in `docs/design.md` section 4.2.
 - **Bosun.** The quick pass (`lb bosun`) and the full pass (`lb bosun --full`, through
-  `pi` or `claude -p`, with `--if-changed` to skip idle days; an entry written while a pass runs still counts
-  as new for the next one) including the Claude memory
+  `pi`, `claude -p`, or `codex exec`, with `--if-changed` to skip idle days; an entry
+  written while a pass runs still counts as new for the next one) including the Claude memory
   mirror. A timed-out runner's whole process group is force-killed after the grace period,
   even when the runner itself exits first. `deploy/` has a systemd user timer that runs it daily and commits and pushes
   the store (`deploy/README.md`).
