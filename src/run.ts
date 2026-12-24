@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { bosunCommand } from './commands/bosun.js';
@@ -206,6 +206,19 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, cwd: string): 
   }
 }
 
+function resolveHoldCwd(cwd: string, selected: string | undefined): string {
+  if (selected === undefined) return cwd;
+  const path = resolve(cwd, selected);
+  if (selected !== '') {
+    try {
+      if (statSync(path).isDirectory()) return path;
+    } catch {
+      // A path that cannot be checked must not select the hold scope.
+    }
+  }
+  throw usageError(`--cwd must name an existing directory: ${JSON.stringify(selected)}`);
+}
+
 async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, startedAt: number): Promise<RunResult> {
   const { values, positionals, tokens } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, tokens: true });
   if (values.help) return ok(USAGE);
@@ -225,9 +238,9 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
 
   const home = resolveHome(env);
   const readCtx: ReadCtx = { home, now: new Date() };
-  const ctx = (): Ctx => ({
+  const ctx = (contextCwd = values.cwd ? resolve(values.cwd) : cwd): Ctx => ({
     ...readCtx,
-    cwd: values.cwd ? resolve(values.cwd) : cwd,
+    cwd: contextCwd,
     identity: resolveIdentity(values, env),
   });
   const recordLookup = (details: LookupUsageDetails) => {
@@ -287,7 +300,7 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
     case 'review':
       return (await import('./commands/review.js')).reviewCommand(ctx(), { markSeen: values['mark-seen'], json: values.json });
     case 'check':
-      return checkCommand(ctx(), { tag: values.blocks ?? '', json: values.json }, startedAt);
+      return checkCommand(ctx(resolveHoldCwd(cwd, values.cwd)), { tag: values.blocks ?? '', json: values.json }, startedAt);
     case 'guard': {
       const separator = tokens.find((token) => token.kind === 'option-terminator');
       const tag = args[0];
@@ -295,11 +308,10 @@ async function dispatch(argv: string[], env: NodeJS.ProcessEnv, cwd: string, sta
           tokens.filter((token) => token.kind === 'positional' && token.index < separator.index).length !== 2) {
         throw usageError('usage: lb guard <tag> [--cwd <dir>] -- <command> [args…]');
       }
-      return (await import('./commands/guard.js')).guardCommand({
-        ...readCtx,
-        cwd: values.cwd ? resolve(cwd, values.cwd) : cwd,
-        identity: resolveIdentity(values, env),
-      }, tag, argv[separator.index + 1]!, argv.slice(separator.index + 2), cwd, env, startedAt);
+      const guardCtx = ctx(resolveHoldCwd(cwd, values.cwd));
+      return (await import('./commands/guard.js')).guardCommand(
+        guardCtx, tag, argv[separator.index + 1]!, argv.slice(separator.index + 2), cwd, env, startedAt,
+      );
     }
     case 'hooks':
       return (await import('./commands/hooks.js')).hooksCommand(values.cwd ? resolve(cwd, values.cwd) : cwd, args);

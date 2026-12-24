@@ -22,6 +22,29 @@ function markerChild(path: string): string[] {
   return [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(path)}, 'ran')`];
 }
 
+describe.each(['check', 'guard'])('%s --cwd validation', (command) => {
+  it.each(['missing directory', 'regular file', 'empty path'])('rejects invalid --cwd (%s) without recording usage or running a child', (kind) => {
+    const home = tempDir();
+    const cwd = tempDir();
+    const marker = join(cwd, 'ran');
+    let selected = '';
+    if (kind === 'missing directory') selected = join(cwd, 'removed-worktree');
+    if (kind === 'regular file') {
+      selected = join(cwd, 'not-a-directory');
+      writeFileSync(selected, 'not a directory');
+    }
+
+    const args = command === 'check'
+      ? ['check', '--blocks', 'push', '--cwd', selected]
+      : ['guard', 'push', '--cwd', selected, '--', ...markerChild(marker)];
+    expect(spawnLb(home, cwd, args)).toMatchObject({
+      status: 1, stdout: '', stderr: expect.stringMatching(/^lb: .*--cwd/),
+    });
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(join(home, 'state', 'usage.jsonl'))).toBe(false);
+  });
+});
+
 describe('guard', () => {
   it('inherits stdio, preserves child argv and cwd, and relays the child exit code', () => {
     const home = tempDir();
