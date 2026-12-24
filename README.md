@@ -23,6 +23,9 @@ librarian, Bosun, keeps the store small and current.
   leaves your machine unless you push the store to a remote or run a Bosun LLM pass.
   `--full` sends entries and Claude Code memory notes to your model provider; `--review`
   sends its review context, including the open decisions request and its replies.
+  When `--apply-replies` starts an agent, it sends the decisions questions, new
+  eligible owner replies, and the full text of entries matched to those questions
+  to the selected runner.
 
 The command is `lb`; it is also installed as `leeboard`. TypeScript, Node 26 or later,
 MIT licence. See [CHANGELOG.md](CHANGELOG.md) for what is in each release.
