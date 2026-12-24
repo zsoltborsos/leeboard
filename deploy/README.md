@@ -79,6 +79,8 @@ systemctl --user start leeboard-bosun-replies.service
 - `node` is on the `PATH` of the systemd user manager. For each enabled LLM pass its
   runner (`pi`, `claude` or `codex`) must be too, and logged in. `claude` uses the Claude
   Code login and ignores `ANTHROPIC_API_KEY`.
+- `lb` is on that `PATH` when the owner review is enabled: its agent runs `lb` to inspect
+  and close entries.
 - Alerts require `notify-send` on that `PATH` and a working desktop notification session
   reachable from the user service. Missing or failing notifications do not fail the job.
 - `git push` can authenticate without a prompt, for example through an SSH agent whose
