@@ -249,7 +249,8 @@ repository with a remote is the owner's step (README).
 
 **`log.jsonl`** is append-only: one JSON object per line, each under 4 KB, with no
 bodies: `{ts, id, kind, scope, event, status, harness, session}` plus, for a revision, the
-history offset and changed fields. `event` is `created`, `updated`, `status` or `revised`.
+history offset and changed fields.
+`event` is `created`, `updated`, `status`, `revised` or `purged`.
 The log drives `lb delta`, `lb review` and Bosun's idle-day check. A corrupt line is
 skipped without hiding later ones.
 
@@ -439,6 +440,9 @@ changed. In either text or JSON, the command moves the owner's cursor only with
 `--mark-seen`. The nightly review (§10.5) uses the same cursor. Its generated decisions
 request events go to the inbox, not to the digest; owner replies and agent closures
 remain visible in `lb review`.
+
+Purged entries do not appear in `lb delta` or `lb review`; look for their body-free
+`purged` records in `log.jsonl`.
 
 ## 8. Delivery to harnesses
 
