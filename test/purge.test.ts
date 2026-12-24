@@ -101,7 +101,7 @@ describe('purge command results', () => {
     { ids: ['some-id'], flags: { closed: true }, args: ['some-id', '--closed'], message: usage },
     { ids: ['some-id'], flags: { days: '3' }, args: ['some-id', '--days', '3'], message: '--days goes with --closed' },
     { ids: [], flags: { days: '3' }, args: ['--days', '3'], message: usage },
-    ...['x', '-1', '1.5', 'Infinity'].map((days) => ({
+    ...['x', '-1', '1.5', 'Infinity', '', '   '].map((days) => ({
       ids: [], flags: { closed: true, days }, args: ['--closed', `--days=${days}`], message: badDays,
     })),
   ];

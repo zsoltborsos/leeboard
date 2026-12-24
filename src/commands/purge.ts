@@ -18,7 +18,9 @@ export function purgeCommand(ctx: () => Ctx, ids: string[], flags: PurgeFlags): 
   if (Boolean(flags.closed) === (ids.length > 0)) throw usageError('usage: lb purge <id>... | lb purge --closed [--days <n>]');
   if (flags.days !== undefined && !flags.closed) throw usageError('--days goes with --closed');
   const days = flags.days === undefined ? KEEP_CLOSED_DAYS : Number(flags.days);
-  if (!Number.isInteger(days) || days < 0) throw usageError('--days must be a whole number of days, 0 or more');
+  if (flags.days?.trim() === '' || !Number.isInteger(days) || days < 0) {
+    throw usageError('--days must be a whole number of days, 0 or more');
+  }
   const result = purgeEntries(ctx(), flags.closed ? { closed: true, days } : { ids }, { dryRun: flags.dryRun });
   return ok(flags.json ? jsonLine(result) : renderPurge(result));
 }
