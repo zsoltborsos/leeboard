@@ -29,8 +29,10 @@ recheck on an idle machine (see `TASKS.md`).
 - **CLI.** `lb` / `leeboard`: `init`, `add`, `hold`, `grant`, `handoff`, `request`,
   `release`, `ack`, `reply`, `close`, `revoke`, `supersede`, `revise`, `show`, `list`,
   `search`, `purge`, `brief`, `delta`, `check`, `review`, `usage`, `bosun`, and
-  `project add|rename|remove|list`. Every command takes `--json`. `list` and `search` show
-  active entries unless `--all` (an author-filtered `list` shows every status).
+  `project add|rename|remove|list`. Every command takes `--json`. `list` defaults to
+  active entries; `--status` selects a status, and `--all` or an author filter shows
+  every status when no status is selected. `search` defaults to active entries unless
+  `--all` is given.
   Active views exclude lapsed entries; all-status views and `show` display them as
   `lapsed`, without changing the stored entry or log. Reads use the context clock;
   supersede chains ending at lapsed entries have no current replacement. Lifecycle
