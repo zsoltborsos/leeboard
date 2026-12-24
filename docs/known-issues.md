@@ -97,16 +97,15 @@ owner digest cursor unchanged so a later review can see the same backlog. It sti
 the pointer cutoff to order overlapping finishes. A frozen review with explicit `none`
 still acknowledges the backlog without closing the request.
 
-## KI-8 — Design notes and the apply prompt carry small inaccuracies
+## KI-8 — Design notes omit some on-demand command routes
 - **Status:** open
 - **Severity:** low
 - **Discovered:** 2026-12-17
-- **Updated:** 2026-12-17
+- **Updated:** 2026-12-24
 
 `docs/design.md` section 7 does not list `--apply-replies` among Bosun's lazily loaded
-routes, nor that `brief` and `review` are now loaded on demand. `decisionEvidence` in
-`src/bosun/apply-prompt.ts` matches entries by title, with a special case for one question
-phrasing ("keep or drop … rule?"), instead of relying on the full ids the questions cite.
+routes, nor that `brief` and `review` are now loaded on demand. Apply evidence resolves
+full entry IDs first; title and phrasing matches are fallbacks when no full ID is cited.
 
 ## KI-9 — Any Bosun pass can use an owner reply to revoke an entry, whatever the reply said
 - **Status:** fixed
