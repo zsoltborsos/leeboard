@@ -1,11 +1,23 @@
 # Leeboard — Tasks
 <!-- state-files: 1 -->
-Next free ID: T31
+Next free ID: T32
 
 Only current, evidence-backed work belongs here. Remove completed tasks rather than
 keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
+
+### T31 Correct stale notes in the state files
+- Status: doing
+- Updated: 2026-12-24
+- Summary: The current-state page and one known issue describe behaviour that has since changed.
+
+**Evidence:** `CURRENT_STATE.md` leaves Codex out of the full-pass runners and `--status` out of `list`, and
+dates the last speed measurement too early. KI-8 asks for a fix to `decisionEvidence` in
+`src/bosun/apply-prompt.ts`, which already resolves full ids first.
+
+**Acceptance:** Helmraiser task `reconcile-current-state-and-known-issues` lands; KI-8 stays open for the
+missing routes in `docs/design.md` section 7.
 
 ### T1 Set the repository's social preview image
 - Status: waiting
