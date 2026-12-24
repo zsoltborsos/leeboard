@@ -70,10 +70,12 @@ First public release.
 - Nightly `lb bosun --review` closes work with concrete evidence and delivers up to
   five questions in one inbox request, with an optional desktop alert on changes.
 - `lb bosun --apply-replies` applies new owner replies and records what was applied
-  or unclear. A low-priority ten-minute systemd timer checks for replies without
-  starting an agent on idle ticks. Bosun skips stale replies and stops retrying
-  after three failures on the same reply. A `user-stated` revoke must cite a Bosun
-  request whose decisions name the entry by full id and have a current owner reply.
+  or unclear. When enabled, a systemd path unit starts a reply check on a
+  qualifying owner reply, without starting an agent when there is no new reply.
+  A failed service run is retried after ten minutes. Bosun skips stale replies
+  and stops retrying after three failures on the same reply. A `user-stated`
+  revoke must cite a Bosun request whose decisions name the entry by full id and
+  have a current owner reply.
 - A systemd user timer for a daily Bosun pass that commits and pushes the store
   (`deploy/`).
 - The `memory` and `catchup` agent skills (`skills/`).
