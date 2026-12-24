@@ -3,7 +3,7 @@
 ## Language
 
 **Owner**:
-The person whose store it is. Owner entries (`user-stated`) win conflicts; Bosun may revise but never revoke them, and only the owner, or a session acting on their word, may purge.
+The person whose store it is. Owner entries (`user-stated`) win conflicts, and only the owner, or a session acting on their word, may purge; Bosun may revise owner entries and may revoke one only during reply application, citing an active Bosun decisions request whose decisions name the entry and whose owner reply was logged after the request's last revision.
 
 **Entry**:
 One markdown file in the store: a rule, grant, hold, reference, handoff or request, with a scope and a status.
