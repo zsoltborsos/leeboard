@@ -25,7 +25,8 @@ librarian, Bosun, keeps the store small and current.
   sends its review context, including the open decisions request and its replies.
   When `--apply-replies` starts an agent, it sends the decisions questions, new
   eligible owner replies, and the full text of entries matched to those questions
-  to the selected runner.
+  to the selected runner. That agent can also read other entries with `lb`, and what it
+  reads goes to the same provider.
 
 The command is `lb`; it is also installed as `leeboard`. TypeScript, Node 26 or later,
 MIT licence. See [CHANGELOG.md](CHANGELOG.md) for what is in each release.
@@ -164,7 +165,7 @@ on the owner's word (`lb purge --closed` clears entries closed over 30 days ago)
 
 | Command | What it does |
 |---|---|
-| `lb check --blocks <tag> [--cwd <dir>]` | Reports blocking holds without running an action. |
+| `lb check --blocks <tag> [--cwd <dir>]` | Reports blocking holds without running an action. Exits 3 if blocked, or 1 if `<dir>` is not an existing directory. |
 | `lb guard <tag> [--cwd <dir>] -- <command> [args…]` | Refuses a blocked action with exit 3 and prints the holds on stderr. Otherwise runs the command without a shell and with inherited stdio. `--cwd` selects where to look up holds; the command runs in the original directory. |
 | `lb hooks install [--cwd <dir>]` | Installs or refreshes Leeboard's `pre-push` hook in Git's effective hooks directory, including `core.hooksPath`. |
 | `lb hooks remove [--cwd <dir>]` | Removes only Leeboard's own `pre-push` hook. |

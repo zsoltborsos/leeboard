@@ -401,6 +401,9 @@ Plain `check` output names the directory path and filesystem error. JSON appends
 unreadable-file records. Directory records have no `id`. Ordinary `lb list` scans
 stay tolerant and skip directories they cannot read.
 
+A `--cwd` that is empty or does not name an existing directory exits 1 in `lb check`
+and `lb guard`, because it cannot select a project's holds.
+
 `check` needs no identity. It records a usage line (section 11).
 
 `lb guard <tag> [--cwd <dir>] -- <command> [args…]` applies the same check before
@@ -527,7 +530,8 @@ where delivery can be deterministic, because the runner, not the agent, decides 
 agent sees. A runner integrates directly:
 
 1. **Gate.** Run `lb check --blocks <tag> --cwd <worktree>` before dispatch. Exit 3 means
-   skip the task until the reported cause is resolved.
+   skip the task until the reported cause is resolved. Any other nonzero exit means the
+   holds were not checked, so do not dispatch.
 2. **Brief.** Run `lb brief --cwd <worktree>` in the runner process and render it into the
    worker's directive, so the worker does not run it again.
 3. **Identity.** Set `LEEBOARD_HARNESS=helmraiser` and `LEEBOARD_SESSION=<run id>`. The

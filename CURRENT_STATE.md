@@ -1,6 +1,6 @@
 # Leeboard — Current State
 <!-- state-files: 1 -->
-As of: 2026-12-24 (main @ c673b6e)
+As of: 2026-12-24 (main @ d6aff41)
 
 ## Summary
 Leeboard 0.1.0 is feature-complete for its first public release and not yet tagged.
@@ -61,7 +61,8 @@ recheck on an idle machine (see `TASKS.md`).
 - **Revision.** `lb revise` changes an active entry in place and archives the previous
   version in `revisions/<id>.jsonl`. Revisions and lifecycle changes share a store-wide
   lock (`state/revision.lock`).
-- **Purge.** `lb purge <id>…` and `lb purge --closed [--days <n>]` (default 30) delete
+- **Purge.** `lb purge <id>…` and `lb purge --closed [--days <n>]` (default 30; a blank
+  value is refused) delete
   entries for good, logging one body-free `purged` line; refused to Bosun and Helmraiser,
   and for ids an active entry still cites (`docs/design.md` section 4.1).
   `lb project remove <name>` unregisters a project with no entries left; `--path` drops
@@ -115,9 +116,9 @@ recheck on an idle machine (see `TASKS.md`).
 npm run build && npm test && npm run test:future && npm run typecheck
 ```
 
-Build, typecheck and all 2,086 tests pass, including identity/validation ordering and
+Build, typecheck and all 2,094 tests pass, including identity/validation ordering and
 cold-process checks of route-only module loading; the future-clock suite passes
-(2,084 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests.
+(2,092 tests, 2 skipped). `npm run check` runs every gate. `LEEBOARD_PERF=1 npm test` runs the opt-in timing tests.
 Timing measurements on 25 Nov and 7 Dec were inconclusive under load; the idle-machine
 recheck is still pending (see `TASKS.md`).
 

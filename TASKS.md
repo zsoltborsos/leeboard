@@ -7,15 +7,6 @@ keeping a history; `CURRENT_STATE.md` and git record what landed.
 
 ## Next
 
-### T32 Close two unsafe defaults and correct three documents
-- Status: doing
-- Updated: 2026-12-24
-- Summary: A hold check on a folder that does not exist passes, and an empty purge age deletes recently closed entries. Three documents also describe old behaviour.
-
-**Evidence:** `lb check --cwd <missing folder>` exits 0 without looking at the project's holds. `lb purge --closed --days ""` is read as zero days (`src/commands/purge.ts`). `GLOSSARY.md`, `CHANGELOG.md`, `README.md` and `docs/design.md` disagree with the code on the brief's size, owner revokes, the reply check and purge events.
-
-**Acceptance:** Helmraiser tasks `hold-gates-reject-missing-cwd`, `purge-refuse-blank-retention`, `docs-bosun-reply-trigger-and-context`, `docs-glossary-brief-budget-and-owner-revoke` and `docs-purge-audit-visibility` land.
-
 ### T1 Set the repository's social preview image
 - Status: waiting
 - Updated: 2026-12-16

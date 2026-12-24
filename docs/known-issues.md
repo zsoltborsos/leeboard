@@ -187,3 +187,17 @@ explicit longer timeout, or split it.
 
 **Resolution:** Bosun review and apply cases that spawn the built CLI multiple times now
 have explicit 30-second case timeouts. The global default and per-process timeouts are unchanged.
+
+## KI-14 — A hold check passes in a worktree whose Git link is broken
+- **Status:** open
+- **Severity:** low
+- **Discovered:** 2026-12-24
+- **Updated:** 2026-12-24
+- **Summary:** In a linked worktree whose `.git` file points at a missing folder, `lb check` exits 0 even when the project has a matching hold.
+
+`git()` in `src/git.ts` returns null for every Git failure, so a repository that Git cannot
+read looks the same as a folder outside any repository, and only global and machine holds are
+checked. Reproduced in a throwaway store: the same worktree exits 3 with a good link and 0 with
+a broken one. Git commands fail in such a worktree too, so a push from it cannot happen; a
+runner that trusts exit 0 could still dispatch. Likely fix: when a `.git` entry exists in the
+folder or a parent but Git fails, refuse as for a missing `--cwd`.
