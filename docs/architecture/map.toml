@@ -1,0 +1,110 @@
+# The parts of Leeboard, for the architecture page. A file belongs to the part that lists it.
+# `at` is [column, row, width] on a grid of 4 columns.
+
+[parts.cli]
+name = "Command line"
+summary = "Reads a command, prints the answer"
+at = [0, 0, 4]
+files = [
+  "src/cli.ts",
+  "src/format.ts",
+  "src/result.ts",
+  "src/run.ts",
+]
+
+[parts.write]
+name = "Writing"
+summary = "Add, change and close entries"
+at = [0, 1, 1]
+files = [
+  "src/change.ts",
+  "src/commands/project.ts",
+  "src/commands/purge.ts",
+  "src/commands/write.ts",
+  "src/project-remove.ts",
+  "src/project-rename.ts",
+  "src/purge.ts",
+]
+
+[parts.read]
+name = "Reading"
+summary = "Session brief, news, lists, review"
+at = [1, 1, 1]
+files = [
+  "src/commands/brief.ts",
+  "src/commands/delta.ts",
+  "src/commands/read.ts",
+  "src/commands/review.ts",
+  "src/commands/usage.ts",
+  "src/usage.ts",
+]
+
+[parts.guard]
+name = "Holds"
+summary = "Stop a push, merge or deploy"
+at = [2, 1, 1]
+files = [
+  "src/commands/check.ts",
+  "src/commands/guard.ts",
+  "src/commands/hooks.ts",
+]
+
+[parts.bosun]
+name = "Bosun"
+summary = "Expires and tidies old entries"
+at = [3, 1, 1]
+files = [
+  "src/bosun/**",
+  "src/commands/bosun-apply.ts",
+  "src/commands/bosun-full.ts",
+  "src/commands/bosun-review.ts",
+  "src/commands/bosun.ts",
+]
+
+[parts.store]
+name = "Store"
+summary = "Entries, projects and the log, as plain files"
+at = [0, 2, 2]
+files = [
+  "src/entry.ts",
+  "src/log.ts",
+  "src/projects.ts",
+  "src/store.ts",
+  "src/successor.ts",
+]
+shared = true  # used by nearly every part: listed, not drawn as arrows
+
+[parts.who]
+name = "Who and where"
+summary = "Who is acting, in which project, and what they may do"
+at = [2, 2, 2]
+files = [
+  "src/context.ts",
+  "src/credentials.ts",
+  "src/errors.ts",
+  "src/git.ts",
+  "src/identity.ts",
+  "src/policy.ts",
+  "src/scope.ts",
+]
+shared = true  # used by nearly every part: listed, not drawn as arrows
+
+[[flows]]
+from = "cli"
+to = "write"
+label = "add, close"
+
+[[flows]]
+from = "cli"
+to = "read"
+label = "brief, list"
+
+[[flows]]
+from = "cli"
+to = "guard"
+label = "check, guard"
+
+[[flows]]
+from = "cli"
+to = "bosun"
+label = "bosun"
