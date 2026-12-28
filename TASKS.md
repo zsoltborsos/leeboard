@@ -34,18 +34,6 @@ hit its 5 s timeout once under heavy load on 10 Dec and passed on rerun.
 **Acceptance:** the perf tests pass on an idle machine, or the commit that pushed
 `brief` over its budget is found and fixed.
 
-### T34 Correct two instructions before the first release
-- Status: doing
-- Updated: 2026-12-28
-- Summary: The catchup skill can count old commits as new work, and the docs suggest machine entries stay on one computer.
-
-**Evidence:** checked against the code on 28 Dec 2026. One Helmraiser task each:
-
-- `catchup-anchor-history-to-state-commits`: `skills/catchup/SKILL.md` selects commits by date, so the state-file commit itself and earlier work from the same day can look like later work. `lb brief` counts from the commit.
-- `document-machine-scope-in-shared-stores`: `README.md`, `docs/design.md` and `skills/memory/SKILL.md` say `machine` applies to this computer, but `viewFor` in `src/scope.ts` always includes it, so a clone of the store reads and enforces those entries too.
-
-**Acceptance:** both are merged and match the code.
-
 ## Later
 
 Not tasks: ideas from the 11 Dec architecture review, checked again on 12 Dec and not
