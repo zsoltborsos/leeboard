@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createEntry } from '../src/change.js';
 import type { Ctx } from '../src/context.js';
-import { summarize } from '../src/entry.js';
+import { parseEntry, summarize } from '../src/entry.js';
 import { EXIT, LeeboardError } from '../src/errors.js';
 import { purgeCommand, type PurgeFlags } from '../src/commands/purge.js';
 import { initStore, scopeDir, writeEntry } from '../src/store.js';
@@ -209,11 +209,22 @@ describe('lb purge <id>', () => {
 
   it('changes nothing on a dry run', async () => {
     const home = tempDir();
-    const id = await added(home, ['rule', '--title', 'Keep me for now', '--scope', 'global']);
-    const before = readFileSync(join(home, 'log.jsonl'), 'utf8');
-    expect((await lb(home, ['purge', id, '--dry-run'], { env: ME })).out).toBe(`would purge 1 entry\n- [${id}] active global: Keep me for now\n`);
-    expect(existsSync(entryPath(home, 'global', id))).toBe(true);
-    expect(readFileSync(join(home, 'log.jsonl'), 'utf8')).toBe(before);
+    const old = await added(home, ['rule', '--title', 'Keep me for now', '--scope', 'global']);
+    const replacement = await added(home, ['rule', '--title', 'Replacement rule', '--scope', 'global']);
+    expect((await lb(home, ['supersede', old, '--by', replacement], { env: ME })).code).toBe(0);
+
+    const oldPath = entryPath(home, 'global', old);
+    const replacementPath = entryPath(home, 'global', replacement);
+    const logPath = join(home, 'log.jsonl');
+    const oldBefore = readFileSync(oldPath);
+    const replacementBefore = readFileSync(replacementPath);
+    const logBefore = readFileSync(logPath);
+    expect(parseEntry(replacementBefore.toString('utf8')).supersedes).toEqual([old]);
+
+    expect((await lb(home, ['purge', old, '--dry-run'], { env: ME })).out).toBe(`would purge 1 entry\n- [${old}] superseded global: Keep me for now\n`);
+    expect(readFileSync(replacementPath), 'dry-run must preserve the successor link').toEqual(replacementBefore);
+    expect(readFileSync(oldPath)).toEqual(oldBefore);
+    expect(readFileSync(logPath)).toEqual(logBefore);
   });
 
   it('is not permitted to Bosun or Helmraiser', async () => {
