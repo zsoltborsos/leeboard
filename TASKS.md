@@ -1,6 +1,6 @@
 # Leeboard — Tasks
 <!-- state-files: 1 -->
-Next free ID: T33
+Next free ID: T34
 
 Only current, evidence-backed work belongs here. Remove completed tasks rather than
 keeping a history; `CURRENT_STATE.md` and git record what landed.
@@ -33,6 +33,17 @@ hit its 5 s timeout once under heavy load on 10 Dec and passed on rerun.
 
 **Acceptance:** the perf tests pass on an idle machine, or the commit that pushed
 `brief` over its budget is found and fixed.
+
+### T33 Make the purge preview test cover a linked entry
+- Status: doing
+- Updated: 2026-12-28
+- Summary: The test that a purge preview changes nothing uses an entry without a link, so it would miss a preview that writes.
+
+**Evidence:** `test/purge.test.ts` ("changes nothing on a dry run") previews a standalone rule. If the preview check in
+`src/purge.ts` moved below the cleanup of successor links, a preview would erase the link of a replacement entry and the
+test would still pass. The code is right today. Helmraiser task `purge-dry-run-preserve-successor-link`.
+
+**Acceptance:** the test previews a superseded entry, and fails when the preview is made to clean up links.
 
 ## Later
 

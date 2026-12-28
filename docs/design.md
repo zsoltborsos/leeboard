@@ -648,7 +648,8 @@ content rather than by where the note was written, and uses origin `user-stated`
 the note records the owner's own words, otherwise `mirrored`.
 
 The watermark advances only after a clean run, so a failed run's input is offered again.
-A memory root that does not exist is an error, not an empty root.
+A memory root that does not exist is an error, not an empty root. The one exception is the
+default root while nothing has been mirrored yet: a store used without Claude Code has none.
 
 ### 10.4 Trials
 
