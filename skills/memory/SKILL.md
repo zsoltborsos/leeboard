@@ -55,9 +55,13 @@ The default is the project the working directory resolves to (global outside a
 registered project). Choose deliberately:
 
 - `--scope global`: true in every project (a working preference, a tool habit).
-- `--scope machine`: true of this computer (its services, ports, hardware limits).
+- `--scope machine`: for facts intended for one computer (its services, ports, hardware limits).
 - `--scope project:<name>`: true of one project, including when you are writing from
   another project's directory.
+
+Machine-scoped entries are tracked store data, not git-ignored `state/`. A clone
+or restored copy on another computer can show those entries in `lb brief`, and
+`lb check` still blocks matching tags on active holds.
 
 ## Identity and origin
 
