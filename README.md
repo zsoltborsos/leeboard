@@ -42,9 +42,10 @@ MIT licence. See [CHANGELOG.md](CHANGELOG.md) for what is in each release.
 | `handoff` | Work passing to the next session | Acknowledged |
 | `request` | A question or task for another agent | Replied to and closed |
 
-Scopes are `global`, `machine` (this computer) and `project:<name>`. The full design,
-including the admission test, the file format and Bosun, is in
-[docs/design.md](docs/design.md).
+Scopes are `global` for guidance that applies everywhere, `machine` for facts
+intended for one computer, and `project:<name>` for one registered project.
+`machine` is a label, not a computer filter. The full design, including the
+admission test, the file format and Bosun, is in [docs/design.md](docs/design.md).
 
 ## Install
 
@@ -92,6 +93,10 @@ git push -u origin main
 
 `lb init` creates the layout and a `.gitignore` that keeps per-computer state (`state/`)
 out of git. It does not run git for you.
+
+Machine-scoped entries are tracked store data, not part of `state/`. If you clone
+or restore the same store on another computer, `lb brief` can still show those
+entries, and `lb check` still blocks matching tags on active holds.
 
 **Keep the remote private.** The store holds instructions your agents will follow, plus
 whatever context you put in entries. Anyone who can write to it can steer your agents, so
