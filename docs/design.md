@@ -56,9 +56,13 @@ is strict and why Bosun enforces a line budget (section 10).
 | `handoff` | One session passes work to whoever picks it up next | Acknowledged (consumed once) | Continue the checkout refactor from branch X; tests red in Y |
 | `request` | Addressed to an agent or role; needs a reply | Replied to and closed | Review the diff on branch Z with fresh context |
 
-**Scopes.** `global` applies everywhere, `machine` applies to this computer, and
-`project:<name>` applies to one registered project. `machine` stays separate from
-`global` so that facts about one computer do not become rules for another.
+**Scopes.** `global` is for guidance intended to apply everywhere, `machine` labels
+facts intended for one computer, and `project:<name>` applies to one registered
+project. Leeboard reads both `global` and `machine` from the selected store without
+checking which computer it is running on. Machine-scoped entries are tracked store
+data under `machine/entries/`, not part of the git-ignored `state/` directory. When
+you use a clone or restored copy of the store on another computer, `lb brief` can
+show those entries and `lb check` still blocks matching tags on active holds.
 
 **Targets.** Handoffs and requests carry `to:`. A target is `project:<name>`,
 `session:<id>`, `harness:<name>` or `any`.
