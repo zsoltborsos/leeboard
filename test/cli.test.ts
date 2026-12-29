@@ -677,7 +677,8 @@ describe('lb review', () => {
     expect((await lb(home, ['reply', request, '--body', 'Updated'], { env: sessionA })).code).toBe(0);
     expect((await lb(home, ['release', hold], { env: sessionA })).code).toBe(0);
     const rule = idOf(await lb(home, ['add', 'rule', '--title', 'New elsewhere', '--scope', 'project:other'], { env: sessionA }));
-    const brief = await lb(home, ['brief'], { env: sessionB });
+    // Briefing session B here would move its cursor past the changes.
+    const brief = await lb(home, ['brief'], { env: sessionA });
     expect(brief.out).toMatch(/Owner review: 1 new, 1 changed, 1 closed since the last review — run `lb review`\n$/);
     const data = JSON.parse((await lb(home, ['review', '--json'])).out);
     expect(data.new.map((item: any) => item.id)).toEqual([rule]);
@@ -686,6 +687,12 @@ describe('lb review', () => {
     const text = await lb(home, ['review', '--mark-seen']);
     expect(text.code).toBe(0);
     expect(text.out.match(/^## .+$/gm)).toEqual(['## New', '## Changed', '## Closed']);
+    const pendingDelta = await lb(home, ['delta'], { env: sessionB });
+    expect(pendingDelta.code).toBe(0);
+    expect(pendingDelta.out, 'marking review seen must not consume pending delta').toBe(
+      `- [${request}] request updated: Review this\n` +
+      `- [${hold}] hold released: Freeze — release: told\n`,
+    );
     expect((await lb(home, ['brief'], { env: sessionB })).out).not.toContain('Owner review:');
     expect(await lb(home, ['review'])).toEqual({ code: 0, out: '', err: '' });
   });
