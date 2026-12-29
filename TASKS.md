@@ -34,19 +34,6 @@ hit its 5 s timeout once under heavy load on 10 Dec and passed on rerun.
 **Acceptance:** the perf tests pass on an idle machine, or the commit that pushed
 `brief` over its budget is found and fixed.
 
-### T35 Make three tests catch the faults they describe
-- Status: doing
-- Updated: 2026-12-29
-- Summary: Three tests pass even when Leeboard loses or skips the information they are meant to protect.
-
-**Evidence:** one Helmraiser task each:
-
-- `purge-dry-run-preserve-revision-archive`: the purge preview test uses an entry that was never revised, so losing its revision archive would pass.
-- `project-rename-test-preserve-rule-body`: the rename test uses a rule without a body, so losing the body would pass.
-- `review-mark-seen-preserve-pending-delta-test`: the test named for `delta` never runs it.
-
-**Acceptance:** all three are merged, and each test fails when its fault is put in on purpose.
-
 ## Later
 
 Not tasks: ideas from the 11 Dec architecture review, checked again on 12 Dec and not
