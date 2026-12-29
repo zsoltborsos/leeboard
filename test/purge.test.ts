@@ -210,6 +210,7 @@ describe('lb purge <id>', () => {
   it('changes nothing on a dry run', async () => {
     const home = tempDir();
     const old = await added(home, ['rule', '--title', 'Keep me for now', '--scope', 'global']);
+    expect((await lb(home, ['revise', old, '--body', 'Keep this rule until its replacement is ready.'], { env: ME })).code).toBe(0);
     const replacement = await added(home, ['rule', '--title', 'Replacement rule', '--scope', 'global']);
     expect((await lb(home, ['supersede', old, '--by', replacement], { env: ME })).code).toBe(0);
 
@@ -220,11 +221,17 @@ describe('lb purge <id>', () => {
     const replacementBefore = readFileSync(replacementPath);
     const logBefore = readFileSync(logPath);
     expect(parseEntry(replacementBefore.toString('utf8')).supersedes).toEqual([old]);
+    const revisionPath = join(home, 'revisions', `${old}.jsonl`);
+    expect(existsSync(revisionPath)).toBe(true);
+    const revisionBefore = readFileSync(revisionPath);
+    expect(revisionBefore.length).toBeGreaterThan(0);
 
     expect((await lb(home, ['purge', old, '--dry-run'], { env: ME })).out).toBe(`would purge 1 entry\n- [${old}] superseded global: Keep me for now\n`);
     expect(readFileSync(replacementPath), 'dry-run must preserve the successor link').toEqual(replacementBefore);
     expect(readFileSync(oldPath)).toEqual(oldBefore);
     expect(readFileSync(logPath)).toEqual(logBefore);
+    expect(existsSync(revisionPath), 'dry-run must preserve the revision archive').toBe(true);
+    expect(readFileSync(revisionPath), 'dry-run must preserve the revision archive').toEqual(revisionBefore);
   });
 
   it('is not permitted to Bosun or Helmraiser', async () => {
