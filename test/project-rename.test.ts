@@ -18,7 +18,10 @@ async function storeWithProject() {
   const home = tempDir('lb-home-');
   await lb(home, ['project', 'add', 'old', '--path', '/work/old']);
   await lb(home, ['project', 'add', 'other', '--path', '/work/other']);
-  const rule = idOf(await lb(home, ['add', 'rule', '--title', 'Keep it small', '--scope', 'project:old'], { env: me }));
+  const rule = idOf(await lb(home, [
+    'add', 'rule', '--title', 'Keep it small', '--scope', 'project:old',
+    '--body', '## Review checklist\n\n- Keep each change focused.\n- Explain why it is needed.',
+  ], { env: me }));
   const closed = idOf(await lb(home, ['request', '--title', 'Done already', '--to', 'project:old', '--scope', 'project:old'], { env: me }));
   await lb(home, ['close', closed], { env: me });
   const inbound = idOf(await lb(home, ['request', '--title', 'Please look', '--to', 'project:old', '--scope', 'project:other'], { env: me }));
@@ -98,7 +101,9 @@ remotes: []
     const before = readFileSync(file(home, 'old', rule), 'utf8');
     const logBefore = readFileSync(join(home, 'log.jsonl'), 'utf8');
     await lb(home, ['project', 'rename', 'old', 'new'], { env: me });
-    expect(readFileSync(file(home, 'new', rule), 'utf8')).toBe(before.replace('scope: project:old', 'scope: project:new'));
+    expect(readFileSync(file(home, 'new', rule), 'utf8'), 'project rename must preserve the rule body').toBe(
+      before.replace('scope: project:old', 'scope: project:new'),
+    );
     const added = readFileSync(join(home, 'log.jsonl'), 'utf8').slice(logBefore.length).trim().split('\n').map((line) => JSON.parse(line));
     expect(added.map((line) => [line.id, line.scope, line.event, line.session]).sort()).toEqual(
       [
