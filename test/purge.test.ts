@@ -247,11 +247,15 @@ describe('lb purge <id>', () => {
   it('leaves review and delta without the purged entry', async () => {
     const home = tempDir();
     const id = await added(home, ['rule', '--title', 'Gone soon', '--scope', 'global']);
+    const reader = { ...ME, LEEBOARD_SESSION: 'S2' };
+    expect((await lb(home, ['brief'], { env: reader })).code).toBe(0);
     expect((await lb(home, ['purge', id], { env: ME })).code).toBe(0);
     expect((await lb(home, ['review'])).out).not.toContain(id);
-    const delta = await lb(home, ['delta'], { env: { ...ME, LEEBOARD_SESSION: 'S2' } });
+    const survivorId = await added(home, ['rule', '--title', 'Still here', '--scope', 'global']);
+    const delta = await lb(home, ['delta'], { env: reader });
     expect(delta.code).toBe(0);
-    expect(delta.out).not.toContain(id);
+    expect(delta.out).toContain(`[${survivorId}]`);
+    expect(delta.out, 'delta must omit purged entries').not.toContain(id);
   });
 });
 
