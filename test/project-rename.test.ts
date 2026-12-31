@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { parseEntry } from '../src/entry.js';
 import { EXIT } from '../src/errors.js';
 import { lb, type LbResult, tempDir } from './helpers.js';
 
@@ -96,12 +97,24 @@ remotes: []
     expect(inboundText).toContain('\nto: project:new\n');
   });
 
-  it('leaves ids, bodies and timestamps alone, and logs one line per moved entry', async () => {
+  it('leaves ids, bodies and timestamps alone, and logs one line per moved entry', async ({ onTestFinished }) => {
     const { home, rule, closed, inbound } = await storeWithProject();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const now = Date.now();
+    vi.setSystemTime(now + 60_000);
+    expect((await lb(home, ['revise', rule, '--title', 'Keep each change small'], { env: me })).code).toBe(0);
+
     const before = readFileSync(file(home, 'old', rule), 'utf8');
+    const beforeEntry = parseEntry(before);
+    expect(beforeEntry.updated).not.toBe(beforeEntry.created);
     const logBefore = readFileSync(join(home, 'log.jsonl'), 'utf8');
+    vi.setSystemTime(now + 120_000);
     await lb(home, ['project', 'rename', 'old', 'new'], { env: me });
-    expect(readFileSync(file(home, 'new', rule), 'utf8'), 'project rename must preserve the rule body').toBe(
+    const after = readFileSync(file(home, 'new', rule), 'utf8');
+    const afterEntry = parseEntry(after);
+    expect(afterEntry.created).toBe(beforeEntry.created);
+    expect(afterEntry.updated, 'rename must preserve the rule updated timestamp').toBe(beforeEntry.updated);
+    expect(after, 'project rename must preserve the rule body').toBe(
       before.replace('scope: project:old', 'scope: project:new'),
     );
     const added = readFileSync(join(home, 'log.jsonl'), 'utf8').slice(logBefore.length).trim().split('\n').map((line) => JSON.parse(line));
