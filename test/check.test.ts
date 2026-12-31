@@ -58,8 +58,10 @@ describe('check', () => {
     const global = createEntry(ctx, { kind: 'hold', title: 'Global', release: 'r', blocks: ['t'], scope: 'global' });
 
     expect(check(ctx, 't').holds.map((hold) => hold.id).sort()).toEqual([mine.id, global.id].sort());
+    const machine = createEntry(ctx, { kind: 'hold', title: 'Machine', release: 'r', blocks: ['t'], scope: 'machine' });
     const outside = { ...ctx, home, cwd: tempDir('lb-plain-') };
-    expect(check(outside, 't').holds.map((hold) => hold.id)).toEqual([global.id]);
+    expect(check(outside, 't').holds.map((hold) => hold.id).sort(), 'check must keep machine holds outside projects')
+      .toEqual([global.id, machine.id].sort());
   });
 
   it('reports the project it was asked in, and records nothing', () => {
