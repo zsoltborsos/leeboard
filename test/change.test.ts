@@ -149,6 +149,15 @@ describe('makeId', () => {
 
   it('defaults to a random 4 hex suffix', () => {
     expect(makeId('rule', 'Use pipefail')).toMatch(/^rule-use-pipefail-[0-9a-f]{4}$/);
+
+    const home = tempDir();
+    const ctx: Ctx = { home, cwd: home, now: NOW, identity: { harness: 'pi', session: 'B', origin: 'agent-inferred' } };
+    const first = createEntry(ctx, { kind: 'rule', title: 'Use pipefail', scope: 'global', body: 'First rule body.' });
+    const second = createEntry(ctx, { kind: 'rule', title: 'Use pipefail', scope: 'global', body: 'Second rule body.' });
+
+    expect(first.id).not.toBe(second.id);
+    expect(findEntry(home, first.id).body).toBe('First rule body.\n');
+    expect(findEntry(home, second.id).body).toBe('Second rule body.\n');
   });
 
   it('uses entry when the title has no ASCII slug', () => {
