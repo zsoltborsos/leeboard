@@ -54,7 +54,9 @@ export function review(ctx: Ctx, options: { peek?: boolean; details?: boolean } 
   for (const { line, entry } of latestChanges(ctx.home, lines)) {
     const group = created.has(line.id) ? data.new
       : line.status !== 'active' && closed.has(line.id) ? data.closed
-      : isActive(entry, ctx.now) || (entry.status === 'active' && revised.has(line.id)) ? data.changed : null;
+      : isActive(entry, ctx.now) || (entry.status === 'active' && (
+        revised.has(line.id) || (line.kind === 'request' && line.event === 'updated')
+      )) ? data.changed : null;
     if (!group) continue;
     const item: ReviewItem = {
       id: line.id,

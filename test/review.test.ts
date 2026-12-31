@@ -49,6 +49,36 @@ describe('review command results', () => {
     expect(readReviewCursor(home)).toBe(logSize(home));
   });
 
+  it('keeps an on-time reply visible after the request lapses', () => {
+    const { home, A, B } = world();
+    const request = createEntry(A, {
+      kind: 'request', scope: 'global', title: 'Confirm the result', to: 'any', until: '2026-10-18',
+    });
+    reviewCommand(A, { markSeen: true });
+    const cursor = readReviewCursor(home);
+    replyToRequest({ ...B, now: new Date('2026-10-18T15:00:00Z') }, request.id, 'Result verified');
+    const nextDay = { ...A, now: new Date('2026-10-19T10:00:00Z') };
+
+    const peek = reviewCommand(nextDay, { json: true });
+    expect(peek.code).toBe(0);
+    expect(peek.stdout ? JSON.parse(peek.stdout) : empty).toEqual({
+      new: [],
+      changed: [{
+        id: request.id, kind: 'request', scope: 'global', title: request.title, status: 'active',
+        harness: 'pi', session: 'reviewer-session', origin: 'user-stated',
+      }],
+      closed: [],
+    });
+    expect(reviewCommand(nextDay, {}).stdout).toBe(
+      `## Changed\n- [${request.id}] request global: ${request.title} (pi/reviewer, user-stated)\n`,
+    );
+    expect(reviewCommand(nextDay, { json: true })).toEqual(peek);
+    expect(readReviewCursor(home)).toBe(cursor);
+    expect(reviewCommand(nextDay, { json: true, markSeen: true })).toEqual(peek);
+    expect(readReviewCursor(home)).toBe(logSize(home));
+    expect(reviewCommand(nextDay, { json: true })).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
   it.each([false, true])('owns exact output and cursor acknowledgment (json=%s)', (json) => {
     const { home, A, B } = world();
     const changed = createEntry(A, { kind: 'rule', title: 'Original', body: 'Body' });
