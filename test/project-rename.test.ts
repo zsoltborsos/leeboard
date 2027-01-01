@@ -104,6 +104,12 @@ remotes: []
     vi.setSystemTime(now + 60_000);
     expect((await lb(home, ['revise', rule, '--title', 'Keep each change small'], { env: me })).code).toBe(0);
 
+    const replyBody = 'I reviewed the request and will follow up.';
+    expect((await lb(home, ['reply', inbound, '--body', replyBody], { env: other })).code).toBe(0);
+    const inboundPath = file(home, 'other', inbound);
+    const inboundBefore = readFileSync(inboundPath, 'utf8');
+    expect(inboundBefore).toContain(replyBody);
+
     const before = readFileSync(file(home, 'old', rule), 'utf8');
     const beforeEntry = parseEntry(before);
     expect(beforeEntry.updated).not.toBe(beforeEntry.created);
@@ -116,6 +122,9 @@ remotes: []
     expect(afterEntry.updated, 'rename must preserve the rule updated timestamp').toBe(beforeEntry.updated);
     expect(after, 'project rename must preserve the rule body').toBe(
       before.replace('scope: project:old', 'scope: project:new'),
+    );
+    expect(readFileSync(inboundPath, 'utf8'), 'rename must preserve the inbound request body').toBe(
+      inboundBefore.replace('\nto: project:old\n', '\nto: project:new\n'),
     );
     const added = readFileSync(join(home, 'log.jsonl'), 'utf8').slice(logBefore.length).trim().split('\n').map((line) => JSON.parse(line));
     expect(added.map((line) => [line.id, line.scope, line.event, line.session]).sort()).toEqual(
