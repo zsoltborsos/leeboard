@@ -162,12 +162,21 @@ describe('lb purge <id>', () => {
   it('drops the id from other entries\' supersedes lists', async () => {
     const home = tempDir();
     const old = await added(home, ['rule', '--title', 'Old wording', '--scope', 'global']);
+    const survivor = await added(home, ['rule', '--title', 'Other old wording', '--scope', 'global']);
     const replacement = await added(home, ['rule', '--title', 'New wording', '--scope', 'global']);
     expect((await lb(home, ['supersede', old, '--by', replacement], { env: ME })).code).toBe(0);
-    expect(readFileSync(entryPath(home, 'global', replacement), 'utf8')).toContain(old);
+    expect((await lb(home, ['supersede', survivor, '--by', replacement], { env: ME })).code).toBe(0);
+    const replacementPath = entryPath(home, 'global', replacement);
+    expect(parseEntry(readFileSync(replacementPath, 'utf8')).supersedes).toEqual([old, survivor]);
 
     expect((await lb(home, ['purge', old], { env: ME })).code).toBe(0);
-    const text = readFileSync(entryPath(home, 'global', replacement), 'utf8');
+    expect(
+      parseEntry(readFileSync(replacementPath, 'utf8')).supersedes,
+      'purge must preserve the other predecessor link',
+    ).toEqual([survivor]);
+
+    expect((await lb(home, ['purge', survivor], { env: ME })).code).toBe(0);
+    const text = readFileSync(replacementPath, 'utf8');
     expect(text).not.toContain(old);
     expect(text).not.toContain('supersedes');
     expect(logLines(home).filter((line) => line.id === replacement).at(-1)).toMatchObject({ event: 'updated' });
